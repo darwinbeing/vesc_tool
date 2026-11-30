@@ -141,13 +141,15 @@ jobs:
         run: cmake --build build --parallel 2
 
   ios:
-    runs-on: macos-14
+    # macos-14 is no longer accepted ("The configuration 'macos-14-arm64-us-default'
+    # is not supported"). Same runner and Xcode as the iOS-qt6 release workflow.
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - name: Select Xcode
         uses: maxim-lobanov/setup-xcode@v1
         with:
-          xcode-version: latest-stable
+          xcode-version: '16.4'
       - name: Install Qt 6.12.0 (host - macOS desktop, for tools)
         uses: jurplel/install-qt-action@v4
         with:
