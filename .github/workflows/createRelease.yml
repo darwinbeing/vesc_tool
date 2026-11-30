@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       vt_ver:
-        description: "VESC Tool Version"
+        description: "VESC Tool source: branch or tag of the Qt6 (CMake) source; master means qt6-port"
         required: true
-        default: "master"
+        default: "qt6-port"
         type: string
       fw_ver:
         description: "Firmware Version"
@@ -38,14 +38,15 @@ jobs:
     if: ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     steps:
       - name: Version2Ref
+        # Releases are built from the Qt6 (CMake) source only. Callers that
+        # still pass vt_ver=master (bldc GenFirmware, upstream-sync) and
+        # repository_dispatch (no inputs) get qt6-port.
         run: |
-          if [[ "${{ inputs.vt_ver }}" =~ ^([0-9]+)\.([0-9]+)$ ]]; then
-            echo "VT_REF=release_${BASH_REMATCH[1]}_${BASH_REMATCH[2]}" >> $GITHUB_ENV
-          elif [[ "${{ inputs.vt_ver }}" == "master" ]]; then
-            echo "VT_REF=master" >> $GITHUB_ENV
-          else
-            echo "VT_REF=${{ inputs.vt_ver }}" >> $GITHUB_ENV
+          VT_VER="${{ inputs.vt_ver }}"
+          if [[ -z "${VT_VER}" || "${VT_VER}" == "master" ]]; then
+            VT_VER=qt6-port
           fi
+          echo "VT_REF=${VT_VER}" >> $GITHUB_ENV
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.VT_REF }}
@@ -62,17 +63,15 @@ jobs:
           CUSTOM_RELEASE_NOTES: ${{ inputs.release_notes }}
         id: GetVersion
         run: |
-          VT_VERSION=$(grep -m1 VT_VERSION vesc_tool.pro  | awk -F= '{ print $2 }' | sed 's/[ ",]//g')
+          if [[ ! -f CMakeLists.txt ]]; then
+            echo "::error::'${VT_REF}' has no CMakeLists.txt; releases are built from the Qt6 (CMake) source only (the Qt5 builds were removed)."
+            exit 1
+          fi
+          # Same version source as the *-qt6 build workflows, so the release tag
+          # and their uploads always match.
+          VT_VERSION=$(grep -m1 'set(VT_VERSION' CMakeLists.txt | sed 's/.*set(VT_VERSION //; s/).*//')
           echo "VERSION=${VT_VERSION}" >> $GITHUB_OUTPUT
           echo "PACKAGE_VERSION=${VT_VERSION}" >> $GITHUB_ENV
-          # Upstream is Qt6-only from 8.00 on (vesc_tool.pro needs core5compat/
-          # openglwidgets, QML uses version-less imports), so the Qt5 workflows
-          # can only build older versions. 8.00+ gets the Qt6 builds only.
-          if [ "${VT_VERSION%%.*}" -lt 8 ]; then
-            echo "BUILD_QT5=true" >> $GITHUB_OUTPUT
-          else
-            echo "BUILD_QT5=false" >> $GITHUB_OUTPUT
-          fi
           export VT_VERSION
           export PRERELEASE="${{ inputs.prerelease }}"
           bash .workflow-src/.github/scripts/generate_release_notes.sh
@@ -123,69 +122,18 @@ jobs:
           overwrite: true
           prerelease: ${{ inputs.prerelease }}
           target_commit: ${{ env.VT_REF }}
-      - name: Invoke workflow Windows
-        if: steps.GetVersion.outputs.BUILD_QT5 == 'true'
-        uses: benc-uk/workflow-dispatch@v1
-        with:
-          workflow: Windows
-          token: ${{ secrets.GITHUB_TOKEN }}
-          inputs: '{ "vt_ver": "${{ inputs.vt_ver }}", "fw_ver": "${{ inputs.fw_ver }}", "prerelease": "${{ inputs.prerelease }}", "release_notes": ${{ toJSON(inputs.release_notes) }} }'
-      - name: Invoke workflow Linux
-        if: steps.GetVersion.outputs.BUILD_QT5 == 'true'
-        uses: benc-uk/workflow-dispatch@v1
-        with:
-          workflow: Linux
-          token: ${{ secrets.GITHUB_TOKEN }}
-          inputs: '{ "vt_ver": "${{ inputs.vt_ver }}", "fw_ver": "${{ inputs.fw_ver }}", "prerelease": "${{ inputs.prerelease }}", "release_notes": ${{ toJSON(inputs.release_notes) }} }'
-      - name: Invoke workflow macOS x86_64
-        if: steps.GetVersion.outputs.BUILD_QT5 == 'true'
-        uses: benc-uk/workflow-dispatch@v1
-        with:
-          workflow: macOS-x86_64
-          token: ${{ secrets.GITHUB_TOKEN }}
-          inputs: '{ "vt_ver": "${{ inputs.vt_ver }}", "fw_ver": "${{ inputs.fw_ver }}", "os_ver": "macos-15", "xcode_ver": "16.4", "prerelease": "${{ inputs.prerelease }}", "release_notes": ${{ toJSON(inputs.release_notes) }} }'
-      - name: Invoke workflow macOS arm64
-        if: steps.GetVersion.outputs.BUILD_QT5 == 'true'
-        uses: benc-uk/workflow-dispatch@v1
-        with:
-          workflow: macOS-arm64
-          token: ${{ secrets.GITHUB_TOKEN }}
-          inputs: '{ "vt_ver": "${{ inputs.vt_ver }}", "fw_ver": "${{ inputs.fw_ver }}", "os_ver": "macos-14", "xcode_ver": "15.1", "prerelease": "${{ inputs.prerelease }}", "release_notes": ${{ toJSON(inputs.release_notes) }} }'
-      - name: Invoke workflow macOS universal
-        if: steps.GetVersion.outputs.BUILD_QT5 == 'true'
-        uses: benc-uk/workflow-dispatch@v1
-        with:
-          workflow: macOS-universal
-          token: ${{ secrets.GITHUB_TOKEN }}
-          inputs: '{ "vt_ver": "${{ inputs.vt_ver }}", "fw_ver": "${{ inputs.fw_ver }}", "os_ver": "macos-14", "xcode_ver": "15.1", "prerelease": "${{ inputs.prerelease }}", "release_notes": ${{ toJSON(inputs.release_notes) }} }'
-      - name: Invoke workflow Android
-        if: steps.GetVersion.outputs.BUILD_QT5 == 'true'
-        uses: benc-uk/workflow-dispatch@v1
-        with:
-          workflow: Android
-          token: ${{ secrets.GITHUB_TOKEN }}
-          inputs: '{ "vt_ver": "${{ inputs.vt_ver }}", "fw_ver": "${{ inputs.fw_ver }}", "prerelease": "${{ inputs.prerelease }}", "release_notes": ${{ toJSON(inputs.release_notes) }} }'
-      - name: Invoke workflow iOS
-        if: steps.GetVersion.outputs.BUILD_QT5 == 'true'
-        uses: benc-uk/workflow-dispatch@v1
-        with:
-          workflow: iOS
-          token: ${{ secrets.GITHUB_TOKEN }}
-          inputs: '{ "vt_ver": "${{ inputs.vt_ver }}", "fw_ver": "${{ inputs.fw_ver }}", "prerelease": "${{ inputs.prerelease }}", "release_notes": ${{ toJSON(inputs.release_notes) }} }'
-
-      # ----- Qt6 builds (from the qt6-port branch; same firmware + release) -----
       - name: Invoke workflow Linux-qt6
         uses: benc-uk/workflow-dispatch@v1
         with:
           workflow: Linux-qt6
           token: ${{ secrets.GITHUB_TOKEN }}
-          inputs: '{ "vt_ver": "qt6-port", "fw_ver": "${{ inputs.fw_ver }}", "prerelease": "${{ inputs.prerelease }}", "release_notes": ${{ toJSON(inputs.release_notes) }} }'
+          inputs: '{ "vt_ver": "${{ env.VT_REF }}", "fw_ver": "${{ inputs.fw_ver }}", "prerelease": "${{ inputs.prerelease }}", "release_notes": ${{ toJSON(inputs.release_notes) }} }'
       - name: Invoke workflow Windows-qt6
         uses: benc-uk/workflow-dispatch@v1
         with:
           workflow: Windows-qt6
           token: ${{ secrets.GITHUB_TOKEN }}
-          inputs: '{ "vt_ver": "qt6-port", "fw_ver": "${{ inputs.fw_ver }}", "prerelease": "${{ inputs.prerelease }}", "release_notes": ${{ toJSON(inputs.release_notes) }} }'
+          inputs: '{ "vt_ver": "${{ env.VT_REF }}", "fw_ver": "${{ inputs.fw_ver }}", "prerelease": "${{ inputs.prerelease }}", "release_notes": ${{ toJSON(inputs.release_notes) }} }'
       # macOS-qt6 fans out to x86_64 / arm64 / universal via its own job matrix,
       # so a single dispatch produces all three DMGs.
       - name: Invoke workflow macOS-qt6
@@ -193,16 +141,16 @@ jobs:
         with:
           workflow: macOS-qt6
           token: ${{ secrets.GITHUB_TOKEN }}
-          inputs: '{ "vt_ver": "qt6-port", "fw_ver": "${{ inputs.fw_ver }}", "prerelease": "${{ inputs.prerelease }}", "release_notes": ${{ toJSON(inputs.release_notes) }} }'
+          inputs: '{ "vt_ver": "${{ env.VT_REF }}", "fw_ver": "${{ inputs.fw_ver }}", "prerelease": "${{ inputs.prerelease }}", "release_notes": ${{ toJSON(inputs.release_notes) }} }'
       - name: Invoke workflow Android-qt6
         uses: benc-uk/workflow-dispatch@v1
         with:
           workflow: Android-qt6
           token: ${{ secrets.GITHUB_TOKEN }}
-          inputs: '{ "vt_ver": "qt6-port", "fw_ver": "${{ inputs.fw_ver }}", "prerelease": "${{ inputs.prerelease }}", "release_notes": ${{ toJSON(inputs.release_notes) }} }'
+          inputs: '{ "vt_ver": "${{ env.VT_REF }}", "fw_ver": "${{ inputs.fw_ver }}", "prerelease": "${{ inputs.prerelease }}", "release_notes": ${{ toJSON(inputs.release_notes) }} }'
       - name: Invoke workflow iOS-qt6
         uses: benc-uk/workflow-dispatch@v1
         with:
           workflow: iOS-qt6
           token: ${{ secrets.GITHUB_TOKEN }}
-          inputs: '{ "vt_ver": "qt6-port", "fw_ver": "${{ inputs.fw_ver }}", "prerelease": "${{ inputs.prerelease }}", "release_notes": ${{ toJSON(inputs.release_notes) }} }'
+          inputs: '{ "vt_ver": "${{ env.VT_REF }}", "fw_ver": "${{ inputs.fw_ver }}", "prerelease": "${{ inputs.prerelease }}", "release_notes": ${{ toJSON(inputs.release_notes) }} }'
