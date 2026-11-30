@@ -18,17 +18,25 @@ on:
         required: true
         default: true
         type: boolean
+      mac_runner:
+        description: "macOS/iOS runner: macos-26-intel = all on Intel; macos-latest = all on Apple Silicon; native = x86_64 on Intel, arm64/universal/iOS on Apple Silicon"
+        required: true
+        default: "macos-26-intel"
+        type: choice
+        options:
+          - macos-26-intel
+          - macos-latest
+          - native
 
 permissions:
   contents: write
 
 jobs:
   build:
-    # Built on the Intel runner: Apple Silicon jobs (macos-15, macos-latest)
-    # repeatedly failed with "The job was not acquired by Runner" for lack of
-    # capacity. An Intel Mac builds the same iOS app (the SDK and Qt's host
-    # tools are the same; device builds target arm64 either way).
-    runs-on: macos-26-intel
+    # Runner chosen with the mac_runner input (default macos-26-intel: Apple
+    # Silicon runners were often unavailable; native = Apple Silicon). The app
+    # is the same either way: same Xcode/SDK, device builds target arm64.
+    runs-on: ${{ inputs.mac_runner == 'native' && 'macos-latest' || inputs.mac_runner || 'macos-26-intel' }}
     steps:
       - name: Clone Repository
         uses: actions/checkout@v4

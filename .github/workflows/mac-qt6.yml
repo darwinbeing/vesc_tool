@@ -19,31 +19,41 @@ on:
         required: true
         default: true
         type: boolean
+      mac_runner:
+        description: "macOS/iOS runner: macos-26-intel = all on Intel; macos-latest = all on Apple Silicon; native = x86_64 on Intel, arm64/universal/iOS on Apple Silicon"
+        required: true
+        default: "macos-26-intel"
+        type: choice
+        options:
+          - macos-26-intel
+          - macos-latest
+          - native
 
 permissions:
   contents: write
 
 jobs:
   build:
-    runs-on: ${{ matrix.runner }}
+    # Runner chosen with the mac_runner input (default macos-26-intel: Apple
+    # Silicon runners were often unavailable). Builds for the other architecture
+    # are cross-compiled (Qt's clang_64 package is universal, SDL3 is built for
+    # the target archs); the lipo and minimum-macOS checks verify each app.
+    runs-on: ${{ inputs.mac_runner == 'native' && matrix.native_runner || inputs.mac_runner || 'macos-26-intel' }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          # All built on the Intel runner: Apple Silicon runners (macos-15,
-          # macos-latest) were rarely available. arm64 is cross-compiled (Qt's
-          # clang_64 package is universal, SDL3 is built for the target archs);
-          # the lipo check verifies each app's architectures.
+          # native_runner: the runner each leg uses with mac_runner=native.
           - arch_name: x86_64
-            runner: macos-26-intel
+            native_runner: macos-26-intel
             osx_arch: x86_64
             suffix: mac-x86_64-Qt6
           - arch_name: arm64
-            runner: macos-26-intel
+            native_runner: macos-latest
             osx_arch: arm64
             suffix: mac-arm64-Qt6
           - arch_name: universal
-            runner: macos-26-intel
+            native_runner: macos-latest
             osx_arch: "x86_64;arm64"
             suffix: mac-universal-Qt6
     name: build (${{ matrix.arch_name }})

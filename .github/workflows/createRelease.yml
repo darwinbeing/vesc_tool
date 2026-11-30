@@ -27,6 +27,15 @@ on:
         required: true
         default: true
         type: boolean
+      mac_runner:
+        description: "macOS/iOS runner: macos-26-intel = all on Intel; macos-latest = all on Apple Silicon; native = x86_64 on Intel, arm64/universal/iOS on Apple Silicon"
+        required: true
+        default: "macos-26-intel"
+        type: choice
+        options:
+          - macos-26-intel
+          - macos-latest
+          - native
 
 permissions:
   contents: write
@@ -141,7 +150,7 @@ jobs:
         with:
           workflow: macOS-qt6
           token: ${{ secrets.GITHUB_TOKEN }}
-          inputs: '{ "vt_ver": "${{ env.VT_REF }}", "prerelease": "${{ inputs.prerelease }}", "release_notes": ${{ toJSON(inputs.release_notes) }} }'
+          inputs: '{ "vt_ver": "${{ env.VT_REF }}", "mac_runner": "${{ inputs.mac_runner || ''macos-26-intel'' }}", "prerelease": "${{ inputs.prerelease }}", "release_notes": ${{ toJSON(inputs.release_notes) }} }'
       - name: Invoke workflow Android-qt6
         uses: benc-uk/workflow-dispatch@v1
         with:
@@ -153,4 +162,4 @@ jobs:
         with:
           workflow: iOS-qt6
           token: ${{ secrets.GITHUB_TOKEN }}
-          inputs: '{ "vt_ver": "${{ env.VT_REF }}", "prerelease": "${{ inputs.prerelease }}", "release_notes": ${{ toJSON(inputs.release_notes) }} }'
+          inputs: '{ "vt_ver": "${{ env.VT_REF }}", "mac_runner": "${{ inputs.mac_runner || ''macos-26-intel'' }}", "prerelease": "${{ inputs.prerelease }}", "release_notes": ${{ toJSON(inputs.release_notes) }} }'

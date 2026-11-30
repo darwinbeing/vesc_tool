@@ -14,6 +14,15 @@ on:
         required: true
         default: "qt6-port"
         type: string
+      mac_runner:
+        description: "macOS/iOS runner: macos-26-intel = all on Intel; macos-latest = all on Apple Silicon; native = x86_64 on Intel, arm64/universal/iOS on Apple Silicon"
+        required: true
+        default: "macos-26-intel"
+        type: choice
+        options:
+          - macos-26-intel
+          - macos-latest
+          - native
 
 # A new run for the same source replaces one still in progress.
 concurrency:
@@ -161,20 +170,20 @@ jobs:
         run: cmake --build build --parallel 2
 
   macos:
-    # Both Mac architectures, built on the Intel runner: Apple Silicon runners
-    # (macos-15, macos-latest) were rarely available. arm64 is cross-compiled
-    # (Qt's clang_64 package is universal, SDL3 is built for the target arch);
-    # the lipo check verifies each app's architecture.
+    # Runner chosen with the mac_runner input (default macos-26-intel: Apple
+    # Silicon runners were often unavailable). Builds for the other architecture
+    # are cross-compiled (Qt's clang_64 package is universal, SDL3 is built for
+    # the target archs); the lipo and minimum-macOS checks verify each app.
     strategy:
       fail-fast: false
       matrix:
         include:
           - arch: arm64
-            runner: macos-26-intel
+            native_runner: macos-latest
           - arch: x86_64
-            runner: macos-26-intel
+            native_runner: macos-26-intel
     name: macos (${{ matrix.arch }})
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ inputs.mac_runner == 'native' && matrix.native_runner || inputs.mac_runner || 'macos-26-intel' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -231,11 +240,8 @@ jobs:
           test "$sdl_min" = "$VT_MACOS_MIN"
 
   ios:
-    # Built on the Intel runner: Apple Silicon jobs (macos-15, macos-latest)
-    # repeatedly failed with "The job was not acquired by Runner" for lack of
-    # capacity. An Intel Mac builds the same iOS app (the SDK and Qt's host
-    # tools are the same; device builds target arm64 either way).
-    runs-on: macos-26-intel
+    # Runner chosen with the mac_runner input (see the macos job).
+    runs-on: ${{ inputs.mac_runner == 'native' && 'macos-latest' || inputs.mac_runner || 'macos-26-intel' }}
     steps:
       - uses: actions/checkout@v4
         with:
