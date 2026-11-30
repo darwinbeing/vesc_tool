@@ -9,11 +9,6 @@ on:
         required: true
         default: "qt6-port"
         type: string
-      fw_ver:
-        description: "Firmware Version"
-        required: true
-        default: "master"
-        type: string
       release_notes:
         description: "Release Notes"
         required: false
@@ -95,20 +90,6 @@ jobs:
           modules: qt5compat qtconnectivity qtserialport qtserialbus qtpositioning qtlocation qt3d qtquick3d qtshadertools qtimageformats qttasktree
           cache: 'true'
           cache-key-prefix: install-qt-action-qt6
-      - name: Create TMP Dir
-        id: mktemp
-        run: echo "FW_TMP_DIR=$(mktemp -d)" >> $GITHUB_ENV
-        shell: bash
-      - name: Download FW Artifact
-        uses: dawidd6/action-download-artifact@v3
-        with:
-          name: firmware-${{ inputs.fw_ver }}
-          path: ${{ env.FW_TMP_DIR }}
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          repo: darwinbeing/bldc
-          workflow: firmware.yml
-          workflow_conclusion: success
-          search_artifacts: true
       - name: Minimum macOS
         # Qt's own minimum macOS (QT_SUPPORTED_MIN_MACOS_VERSION). CMakeLists.txt
         # builds the app for it; SDL3 has to match.
@@ -135,8 +116,6 @@ jobs:
           sudo cmake --install /tmp/sdl3-build
       - name: Configure
         run: |
-          mkdir -p res/firmwares
-          cp -rv "${{ env.FW_TMP_DIR }}"/* res/firmwares/
           cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_OSX_ARCHITECTURES="${{ matrix.osx_arch }}"

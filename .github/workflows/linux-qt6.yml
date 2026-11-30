@@ -9,11 +9,6 @@ on:
         required: true
         default: "qt6-port"
         type: string
-      fw_ver:
-        description: "Firmware Version"
-        required: true
-        default: "master"
-        type: string
       release_notes:
         description: "Release Notes"
         required: false
@@ -87,24 +82,8 @@ jobs:
           cmake --build /tmp/sdl3-build --parallel
           sudo cmake --install /tmp/sdl3-build
           sudo ldconfig
-      - name: Create TMP Dir
-        id: mktemp
-        run: echo "FW_TMP_DIR=$(mktemp -d)" >> $GITHUB_ENV
-        shell: bash
-      - name: Download FW Artifact
-        uses: dawidd6/action-download-artifact@v3
-        with:
-          name: firmware-${{ inputs.fw_ver }}
-          path: ${{ env.FW_TMP_DIR }}
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          repo: darwinbeing/bldc
-          workflow: firmware.yml
-          workflow_conclusion: success
-          search_artifacts: true
       - name: Configure
         run: |
-          mkdir -p res/firmwares
-          cp -rv "${{ env.FW_TMP_DIR }}"/* res/firmwares/
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
       - name: Build
         run: cmake --build build --parallel

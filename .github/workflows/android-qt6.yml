@@ -8,11 +8,6 @@ on:
         required: true
         default: "qt6-port"
         type: string
-      fw_ver:
-        description: "Firmware Version"
-        required: true
-        default: "master"
-        type: string
       release_notes:
         description: "Release Notes"
         required: false
@@ -92,23 +87,8 @@ jobs:
           modules: qt5compat qtconnectivity qtserialport qtserialbus qtpositioning qtlocation qt3d qtquick3d qtshadertools qtimageformats qttasktree
           cache: 'true'
           cache-key-prefix: install-qt-action-qt6-android
-      - name: Create TMP Dir
-        id: mktemp
-        run: echo "FW_TMP_DIR=$(mktemp -d)" >> $GITHUB_ENV
-      - name: Download FW Artifact
-        uses: dawidd6/action-download-artifact@v3
-        with:
-          name: firmware-${{ inputs.fw_ver }}
-          path: ${{ env.FW_TMP_DIR }}
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          repo: darwinbeing/bldc
-          workflow: firmware.yml
-          workflow_conclusion: success
-          search_artifacts: true
       - name: Configure
         run: |
-          mkdir -p res/firmwares
-          cp -rv "${FW_TMP_DIR}"/* res/firmwares/ || true
           cmake -S . -B build \
             -DCMAKE_TOOLCHAIN_FILE=$QT_ROOT_DIR/lib/cmake/Qt6/qt.toolchain.cmake \
             -DQT_HOST_PATH=$QT_HOST_PATH \

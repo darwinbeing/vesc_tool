@@ -127,13 +127,13 @@ jobs:
         with:
           workflow: Linux-qt6
           token: ${{ secrets.GITHUB_TOKEN }}
-          inputs: '{ "vt_ver": "${{ env.VT_REF }}", "fw_ver": "${{ inputs.fw_ver }}", "prerelease": "${{ inputs.prerelease }}", "release_notes": ${{ toJSON(inputs.release_notes) }} }'
+          inputs: '{ "vt_ver": "${{ env.VT_REF }}", "prerelease": "${{ inputs.prerelease }}", "release_notes": ${{ toJSON(inputs.release_notes) }} }'
       - name: Invoke workflow Windows-qt6
         uses: benc-uk/workflow-dispatch@v1
         with:
           workflow: Windows-qt6
           token: ${{ secrets.GITHUB_TOKEN }}
-          inputs: '{ "vt_ver": "${{ env.VT_REF }}", "fw_ver": "${{ inputs.fw_ver }}", "prerelease": "${{ inputs.prerelease }}", "release_notes": ${{ toJSON(inputs.release_notes) }} }'
+          inputs: '{ "vt_ver": "${{ env.VT_REF }}", "prerelease": "${{ inputs.prerelease }}", "release_notes": ${{ toJSON(inputs.release_notes) }} }'
       # macOS-qt6 fans out to x86_64 / arm64 / universal via its own job matrix,
       # so a single dispatch produces all three DMGs.
       - name: Invoke workflow macOS-qt6
@@ -141,16 +141,16 @@ jobs:
         with:
           workflow: macOS-qt6
           token: ${{ secrets.GITHUB_TOKEN }}
-          inputs: '{ "vt_ver": "${{ env.VT_REF }}", "fw_ver": "${{ inputs.fw_ver }}", "prerelease": "${{ inputs.prerelease }}", "release_notes": ${{ toJSON(inputs.release_notes) }} }'
+          inputs: '{ "vt_ver": "${{ env.VT_REF }}", "prerelease": "${{ inputs.prerelease }}", "release_notes": ${{ toJSON(inputs.release_notes) }} }'
       - name: Invoke workflow Android-qt6
         uses: benc-uk/workflow-dispatch@v1
         with:
           workflow: Android-qt6
           token: ${{ secrets.GITHUB_TOKEN }}
-          inputs: '{ "vt_ver": "${{ env.VT_REF }}", "fw_ver": "${{ inputs.fw_ver }}", "prerelease": "${{ inputs.prerelease }}", "release_notes": ${{ toJSON(inputs.release_notes) }} }'
+          inputs: '{ "vt_ver": "${{ env.VT_REF }}", "prerelease": "${{ inputs.prerelease }}", "release_notes": ${{ toJSON(inputs.release_notes) }} }'
       - name: Invoke workflow iOS-qt6
         uses: benc-uk/workflow-dispatch@v1
         with:
           workflow: iOS-qt6
           token: ${{ secrets.GITHUB_TOKEN }}
-          inputs: '{ "vt_ver": "${{ env.VT_REF }}", "fw_ver": "${{ inputs.fw_ver }}", "prerelease": "${{ inputs.prerelease }}", "release_notes": ${{ toJSON(inputs.release_notes) }} }'
+          inputs: '{ "vt_ver": "${{ env.VT_REF }}", "prerelease": "${{ inputs.prerelease }}", "release_notes": ${{ toJSON(inputs.release_notes) }} }'

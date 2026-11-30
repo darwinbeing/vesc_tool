@@ -8,11 +8,6 @@ on:
         required: true
         default: "qt6-port"
         type: string
-      fw_ver:
-        description: "Firmware Version"
-        required: true
-        default: "master"
-        type: string
       release_notes:
         description: "Release Notes"
         required: false
@@ -71,20 +66,6 @@ jobs:
           cache-key-prefix: install-qt-action-qt6
       - name: Enable MSVC environment
         uses: ilammy/msvc-dev-cmd@v1
-      - name: Create TMP Dir
-        id: mktemp
-        shell: bash
-        run: echo "FW_TMP_DIR=$(mktemp -d)" >> $GITHUB_ENV
-      - name: Download FW Artifact
-        uses: dawidd6/action-download-artifact@v3
-        with:
-          name: firmware-${{ inputs.fw_ver }}
-          path: ${{ env.FW_TMP_DIR }}
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          repo: darwinbeing/bldc
-          workflow: firmware.yml
-          workflow_conclusion: success
-          search_artifacts: true
       - name: Install SDL3
         shell: pwsh
         run: |
@@ -113,11 +94,6 @@ jobs:
           if (-not $clang) { Write-Error "clang-cl not found (tried: $($candidates -join ', '))"; exit 1 }
           & $clang --version
           Add-Content -Path $env:GITHUB_PATH -Value (Split-Path $clang)
-      - name: Copy Firmware
-        shell: bash
-        run: |
-          mkdir -p res/firmwares
-          cp -rv "${FW_TMP_DIR}"/* res/firmwares/ || true
       - name: Configure
         shell: pwsh
         run: |
