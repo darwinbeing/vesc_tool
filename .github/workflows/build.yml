@@ -66,11 +66,11 @@ jobs:
           Invoke-WebRequest -Uri $url -OutFile "$env:RUNNER_TEMP\sdl3.zip"
           Expand-Archive -Path "$env:RUNNER_TEMP\sdl3.zip" -DestinationPath "$env:RUNNER_TEMP\sdl3" -Force
           echo "CMAKE_PREFIX_PATH=$env:RUNNER_TEMP\sdl3\SDL3-$ver" >> $env:GITHUB_ENV
-      - name: Locate clang-cl
-        # Windows is built with clang-cl, as upstream builds it with clang:
-        # LispBM (Virtual ESC) uses GNU C extensions that cl.exe cannot compile.
-        # Prefer the clang-cl that ships with Visual Studio (matched to its STL),
-        # fall back to a standalone LLVM, and fail if there is neither.
+      - name: Put clang-cl on the PATH
+        # The windows-release CMake preset builds C and C++ with clang-cl (LispBM
+        # needs GNU C extensions that cl.exe lacks). Prefer the clang-cl that
+        # ships with Visual Studio (matched to its STL) over a standalone LLVM,
+        # and fail if there is neither.
         shell: pwsh
         run: |
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
@@ -81,13 +81,13 @@ jobs:
           $clang = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
           if (-not $clang) { Write-Error "clang-cl not found (tried: $($candidates -join ', '))"; exit 1 }
           & $clang --version
-          echo "CLANG_CL=$($clang -replace '\\','/')" >> $env:GITHUB_ENV
+          Add-Content -Path $env:GITHUB_PATH -Value (Split-Path $clang)
       - name: Configure
-        run: >
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-          "-DCMAKE_C_COMPILER=$env:CLANG_CL" "-DCMAKE_CXX_COMPILER=$env:CLANG_CL"
+        run: |
+          Write-Host "clang-cl: $((Get-Command clang-cl).Source)"
+          cmake --preset windows-release
       - name: Build
-        run: cmake --build build --parallel
+        run: cmake --build --preset windows-release
 
   android:
     runs-on: ubuntu-22.04
