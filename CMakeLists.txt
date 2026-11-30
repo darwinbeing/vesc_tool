@@ -183,18 +183,21 @@ endif()
 # on iOS (matches vesc_tool.pro: ios: CONFIG += no_lispbm).
 if(IOS)
     set(VT_LISPBM_DEFAULT OFF)
-elseif(CMAKE_C_COMPILER_ID STREQUAL "MSVC")
-    # LispBM uses GNU C extensions (__attribute__((cold, noinline)), ...) that
-    # cl.exe cannot compile; upstream builds Windows with clang. Configure with
-    # -DCMAKE_C_COMPILER=clang-cl to keep it; the C++ code can stay on cl.
-    set(VT_LISPBM_DEFAULT OFF)
-    message(STATUS "LispBM (Virtual ESC Lisp) is off: cl.exe cannot compile it, "
-                   "use -DCMAKE_C_COMPILER=clang-cl to enable it")
 else()
     set(VT_LISPBM_DEFAULT ON)
 endif()
 option(VT_ENABLE_LISPBM "Run LispBM on the devices of the Virtual ESC" ${VT_LISPBM_DEFAULT})
 if(VT_ENABLE_LISPBM)
+    # LispBM uses GNU C extensions (__attribute__((cold, noinline)), ...) that
+    # cl.exe cannot compile. Fail here rather than ship without it; upstream
+    # builds Windows with clang, which is what clang-cl provides for CMake.
+    if(CMAKE_C_COMPILER_ID STREQUAL "MSVC")
+        message(FATAL_ERROR
+            "LispBM cannot be compiled with cl.exe. Configure with clang-cl "
+            "(-DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl, "
+            "from the VS \"C++ Clang tools for Windows\" component or LLVM), "
+            "or disable the Virtual ESC Lisp runtime with -DVT_ENABLE_LISPBM=OFF.")
+    endif()
     target_compile_definitions(vesc_tool PRIVATE HAS_LISPBM)
     set(VT_LBM ${CMAKE_CURRENT_SOURCE_DIR}/lispBM/lispBM)
     target_sources(vesc_tool PRIVATE

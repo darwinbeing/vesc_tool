@@ -66,10 +66,26 @@ jobs:
           Invoke-WebRequest -Uri $url -OutFile "$env:RUNNER_TEMP\sdl3.zip"
           Expand-Archive -Path "$env:RUNNER_TEMP\sdl3.zip" -DestinationPath "$env:RUNNER_TEMP\sdl3" -Force
           echo "CMAKE_PREFIX_PATH=$env:RUNNER_TEMP\sdl3\SDL3-$ver" >> $env:GITHUB_ENV
+      - name: Locate clang-cl
+        # Windows is built with clang-cl, as upstream builds it with clang:
+        # LispBM (Virtual ESC) uses GNU C extensions that cl.exe cannot compile.
+        # Prefer the clang-cl that ships with Visual Studio (matched to its STL),
+        # fall back to a standalone LLVM, and fail if there is neither.
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Llvm.Clang -property installationPath
+          $candidates = @()
+          if ($vs) { $candidates += Join-Path $vs "VC\Tools\Llvm\x64\bin\clang-cl.exe" }
+          $candidates += "$env:ProgramFiles\LLVM\bin\clang-cl.exe"
+          $clang = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $clang) { Write-Error "clang-cl not found (tried: $($candidates -join ', '))"; exit 1 }
+          & $clang --version
+          echo "CLANG_CL=$($clang -replace '\\','/')" >> $env:GITHUB_ENV
       - name: Configure
-        # C with clang-cl: LispBM (Virtual ESC) needs GNU C extensions that
-        # cl.exe cannot compile. C++ stays on cl.
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang-cl
+        run: >
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          "-DCMAKE_C_COMPILER=$env:CLANG_CL" "-DCMAKE_CXX_COMPILER=$env:CLANG_CL"
       - name: Build
         run: cmake --build build --parallel
 
