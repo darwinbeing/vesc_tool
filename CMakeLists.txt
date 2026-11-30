@@ -264,11 +264,9 @@ if(IOS)
         ios/src/phoneImu.mm)
     target_link_libraries(vesc_tool PRIVATE "-framework CoreMotion")
 
-    # Live Activity bridge: mobile/ridesession.cpp calls the vesc_live_activity_*
-    # C functions implemented in Swift (matches ios/live_activity.pri).
-    # NOTE: the VESCRideActivity widget extension (.appex) that live_activity.pri
-    # builds with xcodebuild and embeds into PlugIns/ is not ported yet; without
-    # it the bridge links and runs but no Live Activity is shown.
+    # Live Activity (ios/live_activity.pri): mobile/ridesession.cpp calls the
+    # vesc_live_activity_* C functions implemented in Swift, and the
+    # VESCRideActivity widget extension shows the activity.
     enable_language(Swift)
     target_sources(vesc_tool PRIVATE
         ios/LiveActivity/LiveActivityBridge.swift
@@ -276,7 +274,33 @@ if(IOS)
     set_target_properties(vesc_tool PROPERTIES
         XCODE_ATTRIBUTE_SWIFT_VERSION 5.0
         XCODE_ATTRIBUTE_CLANG_ENABLE_MODULES YES
-        XCODE_ATTRIBUTE_ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES YES)
+        XCODE_ATTRIBUTE_ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES YES
+        # With Swift as the linker language CMake adds the C++ implicit link
+        # directories of the SDK it configured with (iphoneos, including
+        # usr/lib/swift) to LIBRARY_SEARCH_PATHS, so an iphonesimulator build
+        # finds the device Swift .tbd files first and fails to link. Xcode adds
+        # the Swift runtime of the SDK being built itself.
+        LINKER_LANGUAGE CXX)
+
+    option(VT_IOS_LIVE_ACTIVITY_EXTENSION
+        "Build the Live Activity widget extension and embed it into the app" ON)
+    if(VT_IOS_LIVE_ACTIVITY_EXTENSION)
+        # Builds the extension with xcodebuild and copies it into PlugIns/
+        # before Xcode signs the app, like the QMAKE_POST_LINK step.
+        add_custom_command(TARGET vesc_tool POST_BUILD
+            COMMAND /bin/sh "${CMAKE_CURRENT_SOURCE_DIR}/ios/LiveActivity/build_extension.sh"
+            COMMENT "Building and embedding the VESCRideActivity widget extension"
+            VERBATIM)
+    endif()
+
+    # ios/Info.plist and the extension take the bundle id and versions from these
+    # Xcode settings (vesc_tool.pro: QMAKE_TARGET_BUNDLE_PREFIX/QMAKE_BUNDLE and
+    # MARKETING_VERSION/CURRENT_PROJECT_VERSION in ios/live_activity.pri).
+    set_target_properties(vesc_tool PROPERTIES
+        MACOSX_BUNDLE_GUI_IDENTIFIER com.vesc-project.vesc-tool
+        XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER com.vesc-project.vesc-tool
+        XCODE_ATTRIBUTE_MARKETING_VERSION ${VT_VERSION}
+        XCODE_ATTRIBUTE_CURRENT_PROJECT_VERSION ${VT_VERSION})
 
     # Links the map plugin for the log viewer; static builds do not get it
     # from the QML import (matches vesc_tool.pro: ios: QT += location).
@@ -296,6 +320,10 @@ if(IOS)
     target_sources(vesc_tool PRIVATE ios/Images.xcassets)
     set_source_files_properties(ios/Images.xcassets PROPERTIES
         MACOSX_PACKAGE_LOCATION Resources)
+    # Without this the catalog is compiled but the app has no icon
+    # (vesc_tool.pro: QMAKE_ASSET_CATALOGS_APP_ICON = "AppIcon").
+    set_target_properties(vesc_tool PROPERTIES
+        XCODE_ATTRIBUTE_ASSETCATALOG_COMPILER_APPICON_NAME AppIcon)
 endif()
 
 target_link_libraries(vesc_tool PRIVATE
