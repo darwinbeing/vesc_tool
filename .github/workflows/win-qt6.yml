@@ -97,15 +97,29 @@ jobs:
           $sdl3root = "$env:RUNNER_TEMP\sdl3\SDL3-$ver"
           echo "SDL3_ROOT=$sdl3root" >> $env:GITHUB_ENV
           echo "CMAKE_PREFIX_PATH=$sdl3root" >> $env:GITHUB_ENV
+      - name: Locate clang-cl
+        # Windows is built with clang-cl, as upstream builds it with clang:
+        # LispBM (Virtual ESC) uses GNU C extensions that cl.exe cannot compile.
+        # Prefer the clang-cl that ships with Visual Studio (matched to its STL),
+        # fall back to a standalone LLVM, and fail if there is neither.
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Llvm.Clang -property installationPath
+          $candidates = @()
+          if ($vs) { $candidates += Join-Path $vs "VC\Tools\Llvm\x64\bin\clang-cl.exe" }
+          $candidates += "$env:ProgramFiles\LLVM\bin\clang-cl.exe"
+          $clang = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $clang) { Write-Error "clang-cl not found (tried: $($candidates -join ', '))"; exit 1 }
+          & $clang --version
+          echo "CLANG_CL=$($clang -replace '\\','/')" >> $env:GITHUB_ENV
       - name: Configure
         shell: bash
         run: |
           mkdir -p res/firmwares
           cp -rv "${FW_TMP_DIR}"/* res/firmwares/ || true
-          # C with clang-cl: LispBM (Virtual ESC) needs GNU C extensions that
-          # cl.exe cannot compile. C++ stays on cl.
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_C_COMPILER=clang-cl \
+            -DCMAKE_C_COMPILER="${CLANG_CL}" -DCMAKE_CXX_COMPILER="${CLANG_CL}" \
             -DCMAKE_PREFIX_PATH="${CMAKE_PREFIX_PATH}"
       - name: Build
         shell: bash
