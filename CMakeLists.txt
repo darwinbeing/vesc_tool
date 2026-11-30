@@ -25,21 +25,25 @@ set(CMAKE_INCLUDE_CURRENT_DIR ON)
 # static builds in the old qmake build; disable with -DVT_ENABLE_CANBUS=OFF.
 option(VT_ENABLE_CANBUS "Enable CAN bus support (Qt SerialBus). May conflict with static builds." ON)
 
-# --- Qt (version-agnostic: prefers Qt6 if present, falls back to Qt5) ---
-find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Core)
-find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS
+# --- Qt 6 ---
+# 6.12 is what upstream targets and what is tested; the mobile UI needs at least
+# 6.11 (mobile/DoubleSpinBox.qml wraps the QtQuick.Controls DoubleSpinBox).
+set(VT_QT_MIN_VERSION 6.12)
+find_package(Qt6 ${VT_QT_MIN_VERSION} REQUIRED COMPONENTS
     Core Gui Widgets Network Qml Quick QuickControls2 QuickWidgets Svg
-    Bluetooth Positioning Core5Compat)
+    Bluetooth Positioning Core5Compat OpenGL OpenGLWidgets
+    # Private module targets have their own packages since Qt 6.10.
+    GuiPrivate CorePrivate)
 
 # PrintSupport: desktop and Android (matches vesc_tool.pro !ios). Not on iOS.
 if(NOT IOS)
-    find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS PrintSupport)
+    find_package(Qt6 REQUIRED COMPONENTS PrintSupport)
 endif()
 
 # SerialPort: enabled wherever Qt ships the module — desktop and Android.
 # Qt provides no qtserialport for iOS, so it stays off there.
 if(NOT IOS)
-    find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS SerialPort)
+    find_package(Qt6 REQUIRED COMPONENTS SerialPort)
 endif()
 
 # Gamepad support via SDL3 — desktop only (matches original !android !ios).
@@ -49,24 +53,7 @@ endif()
 
 # CAN bus via Qt SerialBus — all platforms (matches original vesc_tool.pro).
 if(VT_ENABLE_CANBUS)
-    find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS SerialBus)
-endif()
-
-# Private module targets (Qt6::GuiPrivate, Qt6::CorePrivate) have their own
-# packages since Qt 6.9/6.10 and must be requested explicitly there; older Qt 6
-# versions create them with the public module, hence OPTIONAL_COMPONENTS.
-find_package(Qt${QT_VERSION_MAJOR} OPTIONAL_COMPONENTS GuiPrivate CorePrivate)
-
-# QOpenGLWidget moved to the OpenGLWidgets module in Qt6.
-if(QT_VERSION_MAJOR EQUAL 6)
-    find_package(Qt6 REQUIRED COMPONENTS OpenGL OpenGLWidgets)
-endif()
-
-# qt_add_executable was introduced in Qt6; provide a shim for Qt5 builds.
-if(QT_VERSION_MAJOR EQUAL 5 AND NOT COMMAND qt_add_executable)
-    macro(qt_add_executable name)
-        add_executable(${name} ${ARGN})
-    endmacro()
+    find_package(Qt6 REQUIRED COMPONENTS SerialBus)
 endif()
 
 # --- Executable: root-level sources only for now; subdirs add the rest ---
@@ -252,7 +239,7 @@ if(ANDROID)
     # Ride session bridge to RideService.java (matches vesc_tool.pro android:).
     target_sources(vesc_tool PRIVATE android/ridebridge.cpp)
     # QtCore private API (qandroidextras_p.h) — vesc_tool.pro: android: QT += core-private
-    target_link_libraries(vesc_tool PRIVATE Qt${QT_VERSION_MAJOR}::CorePrivate)
+    target_link_libraries(vesc_tool PRIVATE Qt6::CorePrivate)
 endif()
 
 # systemcommandexecutor.h uses QProcess, which is unavailable on iOS.
@@ -314,8 +301,8 @@ if(IOS)
 
     # Links the map plugin for the log viewer; static builds do not get it
     # from the QML import (matches vesc_tool.pro: ios: QT += location).
-    find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Location)
-    target_link_libraries(vesc_tool PRIVATE Qt${QT_VERSION_MAJOR}::Location)
+    find_package(Qt6 REQUIRED COMPONENTS Location)
+    target_link_libraries(vesc_tool PRIVATE Qt6::Location)
 
     target_compile_definitions(vesc_tool PRIVATE USE_MOBILE QT_NO_PRINTER)
 
@@ -337,29 +324,29 @@ if(IOS)
 endif()
 
 target_link_libraries(vesc_tool PRIVATE
-    Qt${QT_VERSION_MAJOR}::Core
-    Qt${QT_VERSION_MAJOR}::Gui
-    Qt${QT_VERSION_MAJOR}::GuiPrivate
-    Qt${QT_VERSION_MAJOR}::Widgets
-    Qt${QT_VERSION_MAJOR}::Network
-    Qt${QT_VERSION_MAJOR}::Quick
-    Qt${QT_VERSION_MAJOR}::QuickControls2
-    Qt${QT_VERSION_MAJOR}::QuickWidgets
-    Qt${QT_VERSION_MAJOR}::Svg
-    Qt${QT_VERSION_MAJOR}::Bluetooth
-    Qt${QT_VERSION_MAJOR}::Positioning
-    Qt${QT_VERSION_MAJOR}::Core5Compat
-    Qt${QT_VERSION_MAJOR}::Qml
+    Qt6::Core
+    Qt6::Gui
+    Qt6::GuiPrivate
+    Qt6::Widgets
+    Qt6::Network
+    Qt6::Quick
+    Qt6::QuickControls2
+    Qt6::QuickWidgets
+    Qt6::Svg
+    Qt6::Bluetooth
+    Qt6::Positioning
+    Qt6::Core5Compat
+    Qt6::Qml
 )
 
 # PrintSupport: desktop and Android (matches vesc_tool.pro !ios). Not on iOS.
 if(NOT IOS)
-    target_link_libraries(vesc_tool PRIVATE Qt${QT_VERSION_MAJOR}::PrintSupport)
+    target_link_libraries(vesc_tool PRIVATE Qt6::PrintSupport)
 endif()
 
 # SerialPort: desktop and Android (not iOS).
 if(NOT IOS)
-    target_link_libraries(vesc_tool PRIVATE Qt${QT_VERSION_MAJOR}::SerialPort)
+    target_link_libraries(vesc_tool PRIVATE Qt6::SerialPort)
 endif()
 
 # SDL3 gamepad is desktop-only.
@@ -369,15 +356,13 @@ endif()
 
 # CAN bus via Qt SerialBus — all platforms.
 if(VT_ENABLE_CANBUS)
-    target_link_libraries(vesc_tool PRIVATE Qt${QT_VERSION_MAJOR}::SerialBus)
+    target_link_libraries(vesc_tool PRIVATE Qt6::SerialBus)
 endif()
 
-if(QT_VERSION_MAJOR EQUAL 6)
-    target_link_libraries(vesc_tool PRIVATE
-        Qt6::OpenGL
-        Qt6::OpenGLWidgets
-    )
-endif()
+target_link_libraries(vesc_tool PRIVATE
+    Qt6::OpenGL
+    Qt6::OpenGLWidgets
+)
 
 # --- Resources ---
 option(VT_EXCLUDE_FW "Exclude built-in firmwares" ON)
