@@ -75,20 +75,19 @@ jobs:
           bash .workflow-src/.github/scripts/generate_release_notes.sh
         shell: bash
       - name: Select Xcode
-        # Pin to 16.4 — newer Xcodes (26+) on macos-15 runners have removed
-        # AGL.framework from their SDK, but Qt 6.8.3 still emits `-framework AGL`
-        # in many .prl files and FindWrapOpenGL.cmake. 16.4 retains AGL.
+        # Pinned to 16.4. The pin was originally for Qt 6.8.3, which emitted
+        # `-framework AGL` (removed in Xcode 26); Qt 6.12 no longer does.
         uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: '16.4'
-      - name: Install Qt 6.8.3 (macOS desktop)
+      - name: Install Qt 6.12.0 (macOS desktop)
         uses: jurplel/install-qt-action@v4
         with:
-          version: 6.8.3
+          version: 6.12.0
           host: mac
           target: desktop
           arch: clang_64
-          modules: qt5compat qtconnectivity qtserialport qtserialbus qtpositioning qt3d qtquick3d qtshadertools qtimageformats
+          modules: qt5compat qtconnectivity qtserialport qtserialbus qtpositioning qtlocation qt3d qtquick3d qtshadertools qtimageformats qttasktree
           cache: 'true'
           cache-key-prefix: install-qt-action-qt6
       - name: Create TMP Dir

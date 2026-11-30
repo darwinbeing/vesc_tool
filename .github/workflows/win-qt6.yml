@@ -56,14 +56,17 @@ jobs:
           export VT_REF="${{ inputs.vt_ver }}"
           export PRERELEASE="${{ inputs.prerelease }}"
           bash .workflow-src/.github/scripts/generate_release_notes.sh
-      - name: Install Qt 6.8.3 (Windows MSVC)
+      - name: Install Qt 6.12.0 (Windows MSVC)
         uses: jurplel/install-qt-action@v4
         with:
-          version: 6.8.3
+          version: 6.12.0
           host: windows
           target: desktop
           arch: win64_msvc2022_64
-          modules: qt5compat qtconnectivity qtserialport qtserialbus qtpositioning qt3d qtquick3d qtshadertools qtimageformats
+          modules: qt5compat qtconnectivity qtserialport qtserialbus qtpositioning qtlocation qt3d qtquick3d qtshadertools qtimageformats qttasktree
+          # aqtinstall 3.3.x cannot find Qt >= 6.12 Windows packages, which moved to
+          # per-compiler folders (qt6_6120_msvc2022_64); unreleased master can.
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4
           cache: 'true'
           cache-key-prefix: install-qt-action-qt6
       - name: Enable MSVC environment

@@ -65,14 +65,14 @@ jobs:
             libgl1-mesa-dev libxkbcommon-dev libxkbcommon-x11-dev \
             libbluetooth-dev '^libxcb.*-dev' libx11-xcb-dev \
             libglu1-mesa-dev libxrender-dev libxi-dev libfuse2
-      - name: Install Qt 6.8.3
+      - name: Install Qt 6.12.0
         uses: jurplel/install-qt-action@v4
         with:
-          version: 6.8.3
+          version: 6.12.0
           host: linux
           target: desktop
           arch: linux_gcc_64
-          modules: qt5compat qtconnectivity qtserialport qtserialbus qtpositioning qt3d qtquick3d qtshadertools qtimageformats
+          modules: qt5compat qtconnectivity qtserialport qtserialbus qtpositioning qtlocation qt3d qtquick3d qtshadertools qtimageformats qttasktree
           cache: 'true'
           cache-key-prefix: install-qt-action-qt6
       - name: Install SDL3
