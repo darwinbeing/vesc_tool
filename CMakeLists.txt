@@ -35,6 +35,18 @@ find_package(Qt6 ${VT_QT_MIN_VERSION} REQUIRED COMPONENTS
     # Private module targets have their own packages since Qt 6.10.
     GuiPrivate CorePrivate)
 
+# macOS: build for Qt's own minimum macOS. Without a deployment target the
+# compiler targets the build machine's macOS, so an app built on a macOS 26
+# runner only starts on macOS 26 (LaunchServices error -10825). qt-cmake's
+# toolchain sets this, a plain cmake build does not. An explicit
+# -DCMAKE_OSX_DEPLOYMENT_TARGET or MACOSX_DEPLOYMENT_TARGET still wins.
+if(APPLE AND NOT IOS AND NOT CMAKE_OSX_DEPLOYMENT_TARGET)
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "${QT_SUPPORTED_MIN_MACOS_VERSION}")
+endif()
+if(APPLE AND NOT IOS)
+    message(STATUS "macOS deployment target: ${CMAKE_OSX_DEPLOYMENT_TARGET}")
+endif()
+
 # PrintSupport: desktop and Android (matches vesc_tool.pro !ios). Not on iOS.
 if(NOT IOS)
     find_package(Qt6 REQUIRED COMPONENTS PrintSupport)
