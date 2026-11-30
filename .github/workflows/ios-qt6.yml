@@ -29,7 +29,9 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15
+    # macos-15 jobs kept failing with "The job was not acquired by Runner";
+    # macos-latest is macOS 26 on Apple Silicon.
+    runs-on: macos-latest
     steps:
       - name: Clone Repository
         uses: actions/checkout@v4
@@ -57,12 +59,12 @@ jobs:
           export PRERELEASE="${{ inputs.prerelease }}"
           bash .workflow-src/.github/scripts/generate_release_notes.sh
       - name: Select Xcode
-        # Pinned to 16.4 (iOS 18 SDK, needed by the Live Activity widget
-        # extension). The pin was originally for Qt 6.8.3, which referenced
-        # AGL.framework that Xcode 26 removed; Qt 6.12 no longer does.
+        # Newest stable Xcode on the image (the macOS 26 images only have Xcode
+        # 26; the Live Activity extension needs at least the iOS 18 SDK). The old
+        # 16.4 pin was for Qt 6.8.3, which referenced AGL; Qt 6.12 does not.
         uses: maxim-lobanov/setup-xcode@v1
         with:
-          xcode-version: '16.4'
+          xcode-version: latest-stable
       - name: Install Qt 6.12.0 (host macOS desktop)
         uses: jurplel/install-qt-action@v4
         with:
@@ -107,7 +109,7 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE=$QT_ROOT_DIR/lib/cmake/Qt6/qt.toolchain.cmake \
             -DQT_HOST_PATH=$QT_HOST_PATH \
             -DCMAKE_BUILD_TYPE=Release
-      - name: Build (unsigned device, matches the Qt5 iOS artifact)
+      - name: Build (unsigned device)
         run: >
           cmake --build build --config Release --
           -sdk iphoneos -arch arm64

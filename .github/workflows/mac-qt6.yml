@@ -30,20 +30,24 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          # x86_64-only, arm64-only and universal share the same recipe; only
-          # CMAKE_OSX_ARCHITECTURES and the artifact suffix differ.
+          # Intel and Apple Silicon are each built natively on their own runner
+          # (Qt's clang_64 package is universal). The universal DMG is built on
+          # Apple Silicon with both architectures.
           - arch_name: x86_64
+            runner: macos-26-intel
             osx_arch: x86_64
             suffix: mac-x86_64-Qt6
           - arch_name: arm64
+            runner: macos-latest
             osx_arch: arm64
             suffix: mac-arm64-Qt6
           - arch_name: universal
+            runner: macos-latest
             osx_arch: "x86_64;arm64"
             suffix: mac-universal-Qt6
     name: build (${{ matrix.arch_name }})
@@ -75,11 +79,12 @@ jobs:
           bash .workflow-src/.github/scripts/generate_release_notes.sh
         shell: bash
       - name: Select Xcode
-        # Pinned to 16.4. The pin was originally for Qt 6.8.3, which emitted
-        # `-framework AGL` (removed in Xcode 26); Qt 6.12 no longer does.
+        # Newest stable Xcode on the image (the macOS 26 images only have Xcode
+        # 26). The old 16.4 pin was for Qt 6.8.3, which emitted `-framework AGL`
+        # (removed in Xcode 26); Qt 6.12 no longer does.
         uses: maxim-lobanov/setup-xcode@v1
         with:
-          xcode-version: '16.4'
+          xcode-version: latest-stable
       - name: Install Qt 6.12.0 (macOS desktop)
         uses: jurplel/install-qt-action@v4
         with:
@@ -107,8 +112,7 @@ jobs:
       - name: Install Ninja
         run: brew install ninja
       - name: Install SDL3
-        # macos-15 runners are Apple Silicon; build SDL3 for the target arch(s)
-        # so it links/bundles for this matrix leg.
+        # Build SDL3 for this leg's architecture(s) so it links and bundles.
         run: |
           set -e
           SDL3_VER=3.2.10
@@ -129,8 +133,14 @@ jobs:
             -DCMAKE_OSX_ARCHITECTURES="${{ matrix.osx_arch }}"
       - name: Build
         # qrc_res.cpp compilation is memory-heavy and OOMs/swap-thrashes the
-        # 7 GB macos-15 runner under unrestricted parallelism — cap to 2 jobs.
+        # macOS runner under unrestricted parallelism — cap to 2 jobs.
         run: cmake --build build --parallel 2
+      - name: Check architecture
+        run: |
+          got=$(lipo -archs "build/VESC Tool.app/Contents/MacOS/VESC Tool" | tr ' ' '\n' | sort | xargs)
+          want=$(echo '${{ matrix.osx_arch }}' | tr ';' '\n' | sort | xargs)
+          echo "VESC Tool: $got (expected: $want)"
+          test "$got" = "$want"
       - name: Package DMG
         env:
           DMG_SUFFIX: ${{ matrix.suffix }}
@@ -149,7 +159,7 @@ jobs:
             install_name_tool -change "$OLD_REF" "@executable_path/../Frameworks/$SDL3_BASE" "$BIN"
           fi
           "$QT_ROOT_DIR/bin/macdeployqt" "$APP" -qmldir=mobile
-          # Drag-to-install layout: app + /Applications symlink (matches the Qt5 DMGs).
+          # Drag-to-install layout: app + /Applications symlink.
           STAGE=dmgroot
           rm -rf "$STAGE"; mkdir -p "$STAGE"
           cp -R "$APP" "$STAGE/"
