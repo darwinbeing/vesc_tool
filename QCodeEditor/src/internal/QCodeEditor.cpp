@@ -151,6 +151,12 @@ void QCodeEditor::resizeEvent(QResizeEvent* e)
     updateLineGeometry();
 }
 
+void QCodeEditor::showEvent(QShowEvent* e)
+{
+    QTextEdit::showEvent(e);
+    updateExtraSelection();
+}
+
 void QCodeEditor::updateLineGeometry()
 {
     QRect cr = contentsRect();
@@ -192,7 +198,10 @@ void QCodeEditor::updateExtraSelection()
     highlightCurrentLine(extra);
     highlightParenthesis(extra, false);
 
-    setExtraSelections(extra);
+    // Applying selections forces text layout, even while restoring a hidden editor.
+    if (isVisible()) {
+        setExtraSelections(extra);
+    }
 }
 
 void QCodeEditor::highlightParenthesis(
@@ -817,7 +826,7 @@ void QCodeEditor::keyPressEvent(QKeyEvent* e) {
         }
 
         // Auto indentation
-        int indentationLevel = getIndentationSpaces();
+        qsizetype indentationLevel = getIndentationSpaces();
 
 #if QT_VERSION >= 0x050A00
         int tabCounts =
@@ -829,7 +838,7 @@ void QCodeEditor::keyPressEvent(QKeyEvent* e) {
 
         // Shortcut for moving line to left
         if (m_replaceTab && e->key() == Qt::Key_Backtab) {
-            indentationLevel = std::min(indentationLevel, static_cast<int>(m_tabReplace.size()));
+            indentationLevel = std::min(indentationLevel, m_tabReplace.size());
 
             auto cursor = textCursor();
 

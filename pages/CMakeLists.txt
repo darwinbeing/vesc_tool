@@ -1,6 +1,6 @@
 target_sources(vesc_tool PRIVATE
     pageapppas.cpp pageapppas.h pageapppas.ui
-    pagebms.cpp pagebms.h pagebms.ui
+    pagebms.cpp pagebms.h
     pagecananalyzer.cpp pagecananalyzer.h pagecananalyzer.ui
     pageconnection.cpp pageconnection.h pageconnection.ui
     pagecustomconfig.cpp pagecustomconfig.h pagecustomconfig.ui

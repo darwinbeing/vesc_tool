@@ -19,8 +19,10 @@
 
 #include "commands.h"
 #include "qelapsedtimer.h"
+#include "utility.h"
 #include <QDebug>
 #include <QEventLoop>
+#include <QScopeGuard>
 
 Commands::Commands(QObject *parent) : QObject(parent)
 {
@@ -315,6 +317,10 @@ void Commands::processPacket(QByteArray data)
         mTimeoutMcconf = 0;
         if (mMcConfig) {
             if (mMcConfig->deSerialize(vb)) {
+                if (id == COMM_GET_MCCONF) {
+                    mMcConfig->storeReference();
+                }
+
                 mMcConfig->updateDone();
 
                 if (mCheckNextMcConfig) {
@@ -351,6 +357,10 @@ void Commands::processPacket(QByteArray data)
         mTimeoutAppconf = 0;
         if (mAppConfig) {
             if (mAppConfig->deSerialize(vb)) {
+                if (id == COMM_GET_APPCONF) {
+                    mAppConfig->storeReference();
+                }
+
                 mAppConfig->updateDone();
             } else {
                 emit deserializeConfigFailed(false, true);
@@ -423,10 +433,16 @@ void Commands::processPacket(QByteArray data)
         break;
 
     case COMM_SET_MCCONF:
+        if (mMcConfig) {
+            mMcConfig->confirmWrite();
+        }
         emit ackReceived("Motor config write OK");
         break;
 
     case COMM_SET_APPCONF:
+        if (mAppConfig) {
+            mAppConfig->confirmWrite();
+        }
         emit ackReceived("App config write OK");
         break;
 
@@ -784,7 +800,7 @@ void Commands::processPacket(QByteArray data)
             mTimeoutCustomConf[confInd] = 0;
         }
 
-        emit customConfigRx(confInd, vb);
+        emit customConfigRx(confInd, vb, id == COMM_GET_CUSTOM_CONFIG_DEFAULT);
     } break;
 
     case COMM_GET_CUSTOM_CONFIG_XML: {
@@ -1424,12 +1440,36 @@ void Commands::setMcconf(bool check)
 {
     if (mMcConfig) {
         mMcConfigLast = *mMcConfig;
+        mMcConfig->recordWrite();
         VByteArray vb;
         vb.vbAppendInt8(COMM_SET_MCCONF);
         mMcConfig->serialize(vb);
 
         emitData(vb);
-        emitData(vb);
+
+        if (check) {
+            checkMcConfig();
+        }
+
+        emit mcConfigWriteSent(check);
+    }
+}
+
+void Commands::setMcconfAck(bool check)
+{
+    if (mMcConfig) {
+        mMcConfigLast = *mMcConfig;
+        mMcConfig->recordWrite();
+        VByteArray vb;
+        vb.vbAppendInt8(COMM_SET_MCCONF);
+        mMcConfig->serialize(vb);
+
+        for (int i = 0; i < 3;i++) {
+            emitData(vb);
+            if (Utility::waitSignal(this, SIGNAL(ackReceived(QString)), 2000)) {
+                break;
+            }
+        }
 
         if (check) {
             checkMcConfig();
@@ -1471,9 +1511,31 @@ void Commands::setAppConf()
         VByteArray vb;
         vb.vbAppendInt8(COMM_SET_APPCONF);
 
+        mAppConfig->recordWrite();
         mAppConfig->serialize(vb);
         emitData(vb);
-        emitData(vb);
+
+        emit appConfigWriteSent();
+    }
+}
+
+void Commands::setAppConfAck()
+{
+    if (mAppConfig) {
+        VByteArray vb;
+        vb.vbAppendInt8(COMM_SET_APPCONF);
+
+        mAppConfig->recordWrite();
+        mAppConfig->serialize(vb);
+
+        for (int i = 0; i < 3;i++) {
+            emitData(vb);
+            if (Utility::waitSignal(this, SIGNAL(ackReceived(QString)), 2000)) {
+                break;
+            }
+        }
+
+        emit appConfigWriteSent();
     }
 }
 
@@ -2084,6 +2146,7 @@ void Commands::customConfigSet(int confInd, ConfigParams *conf)
     VByteArray vb;
     vb.vbAppendUint8(COMM_SET_CUSTOM_CONFIG);
     vb.vbAppendInt8(int8_t(confInd));
+    conf->recordWrite();
     conf->serialize(vb);
     emitData(vb);
 }
@@ -2499,6 +2562,9 @@ QByteArray Commands::fileBlockRead(QString path)
 {
     mFileShouldCancel = false;
 
+    emit longTransferStarted();
+    auto finishedGuard = qScopeGuard([this] { emit longTransferFinished(); });
+
     auto waitRes = [this](QByteArray &dataNow, qint32 offsetNow) {
         qint32 sizeRet = -1.0;
 
@@ -2566,6 +2632,9 @@ QByteArray Commands::fileBlockRead(QString path)
 bool Commands::fileBlockWrite(QString path, QByteArray data)
 {
     mFileShouldCancel = false;
+
+    emit longTransferStarted();
+    auto finishedGuard = qScopeGuard([this] { emit longTransferFinished(); });
 
     auto waitRes = [this]() {
         bool res = false;
@@ -2789,7 +2858,7 @@ QString Commands::faultToStr(mc_fault_code fault)
     case FAULT_CODE_OVERSPEED: return "FAULT_CODE_OVERSPEED";
     case FAULT_CODE_UNDERSPEED: return "FAULT_CODE_UNDERSPEED";
     case FAULT_CODE_ABS_OVERSPEED: return "FAULT_CODE_ABS_OVERSPEED";
-        break;
+    case FAULT_CODE_THROTTLE_RANGE: return "FAULT_CODE_THROTTLE_RANGE";
     }
 
     return "Unknown fault";
@@ -2885,7 +2954,7 @@ void Commands::emitEmptyValues()
     values.fault_code = FAULT_CODE_NONE;
     values.fault_str = faultToStr(values.fault_code);
     values.position = 0.0;
-    values.vesc_id = 0;
+    values.vesc_id = 255; // No device sent these
 
     emit valuesReceived(values, 0xFFFFFFFF);
 }
@@ -2911,7 +2980,7 @@ void Commands::emitEmptySetupValues()
     values.position = 0.0;
     values.fault_code = FAULT_CODE_NONE;
     values.fault_str = faultToStr(values.fault_code);
-    values.vesc_id = 0;
+    values.vesc_id = 255; // No device sent these
     values.num_vescs = 1;
     values.battery_wh = 0.0;
 

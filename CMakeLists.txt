@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 
 # --- Version (mirrors vesc_tool.pro) ---
-set(VT_VERSION 7.01)
+set(VT_VERSION 8.00)
 set(VT_INTRO_VERSION 1)
 set(VT_CONFIG_VERSION 4)
 set(VT_IS_TEST_VERSION 1)
@@ -11,7 +11,7 @@ execute_process(
     OUTPUT_VARIABLE VT_GIT_COMMIT
     OUTPUT_STRIP_TRAILING_WHITESPACE)
 
-project(vesc_tool VERSION 7.0 LANGUAGES C CXX)
+project(vesc_tool VERSION 8.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 11)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -52,6 +52,11 @@ if(VT_ENABLE_CANBUS)
     find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS SerialBus)
 endif()
 
+# Private module targets (Qt6::GuiPrivate, Qt6::CorePrivate) have their own
+# packages since Qt 6.9/6.10 and must be requested explicitly there; older Qt 6
+# versions create them with the public module, hence OPTIONAL_COMPONENTS.
+find_package(Qt${QT_VERSION_MAJOR} OPTIONAL_COMPONENTS GuiPrivate CorePrivate)
+
 # QOpenGLWidget moved to the OpenGLWidgets module in Qt6.
 if(QT_VERSION_MAJOR EQUAL 6)
     find_package(Qt6 REQUIRED COMPONENTS OpenGL OpenGLWidgets)
@@ -90,7 +95,15 @@ qt_add_executable(vesc_tool
     tcpserversimple.cpp
     hexfile.cpp
     bleuart.cpp
+    datatypes.cpp
     datatypes.h
+    virtualvesc.cpp
+    virtualvesc.h
+    virtualvesclisp.cpp
+    virtualplant.cpp
+    virtualplant.h
+    phoneimu.cpp
+    phoneimu.h
     mainwindow.ui
     boardsetupwindow.ui
     parametereditor.ui
@@ -124,14 +137,77 @@ if(NOT ANDROID AND NOT IOS)
     target_compile_definitions(vesc_tool PRIVATE HAS_GAMEPAD)
 endif()
 
-# Positioning is not used on Windows (matches the original vesc_tool.pro: !win32).
-if(NOT WIN32)
-    target_compile_definitions(vesc_tool PRIVATE HAS_POS)
-endif()
+# Positioning: all platforms, Windows included (matches vesc_tool.pro).
+target_compile_definitions(vesc_tool PRIVATE HAS_POS)
 
 if(WIN32)
     target_compile_definitions(vesc_tool PRIVATE _USE_MATH_DEFINES NOMINMAX)
     set_target_properties(vesc_tool PROPERTIES WIN32_EXECUTABLE ON)
+
+    # Touchpad paging on Windows (matches vesc_tool.pro win32).
+    target_sources(vesc_tool PRIVATE wintouchpad.cpp wintouchpad.h)
+    target_link_libraries(vesc_tool PRIVATE ole32 user32)
+
+    # Executable icon and version info (Properties -> Details), the CMake
+    # equivalent of qmake's RC_ICONS/VERSION/QMAKE_TARGET_* in vesc_tool.pro.
+    set(VT_WIN_RC "${CMAKE_CURRENT_BINARY_DIR}/vesc_tool_win.rc")
+    string(REPLACE "." "," VT_WIN_FILEVERSION "${VT_VERSION},0,0")
+    file(WRITE "${VT_WIN_RC}"
+"#include <windows.h>
+IDI_ICON1 ICON \"${CMAKE_CURRENT_SOURCE_DIR}/res/vesc.ico\"
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION ${VT_WIN_FILEVERSION}
+PRODUCTVERSION ${VT_WIN_FILEVERSION}
+BEGIN
+  BLOCK \"StringFileInfo\"
+  BEGIN
+    BLOCK \"040904b0\"
+    BEGIN
+      VALUE \"FileDescription\", \"VESC Tool\\0\"
+      VALUE \"FileVersion\", \"${VT_VERSION}\\0\"
+      VALUE \"LegalCopyright\", \"Copyright (C) 2016 - 2026 Benjamin Vedder\\0\"
+      VALUE \"ProductName\", \"VESC Tool\\0\"
+      VALUE \"ProductVersion\", \"${VT_VERSION}\\0\"
+    END
+  END
+  BLOCK \"VarFileInfo\"
+  BEGIN
+    VALUE \"Translation\", 0x409, 1200
+  END
+END
+")
+    target_sources(vesc_tool PRIVATE "${VT_WIN_RC}")
+endif()
+
+# LispBM runs the Lisp code on the devices of the Virtual ESC. Off by default
+# on iOS (matches vesc_tool.pro: ios: CONFIG += no_lispbm).
+if(IOS)
+    set(VT_LISPBM_DEFAULT OFF)
+else()
+    set(VT_LISPBM_DEFAULT ON)
+endif()
+option(VT_ENABLE_LISPBM "Run LispBM on the devices of the Virtual ESC" ${VT_LISPBM_DEFAULT})
+if(VT_ENABLE_LISPBM)
+    target_compile_definitions(vesc_tool PRIVATE HAS_LISPBM)
+    set(VT_LBM ${CMAKE_CURRENT_SOURCE_DIR}/lispBM/lispBM)
+    target_sources(vesc_tool PRIVATE
+        lispBM/vl_node0.c
+        lispBM/vl_node1.c
+        lispBM/vl_node2.c
+        lispBM/vl_node3.c
+        lispBM/vl_node4.c
+        lispBM/vl_api.h
+        ${VT_LBM}/platform/qt5/src/platform_mutex.cpp)
+    # The LispBM include paths are for C only so that its headers do not shadow
+    # others, except the platform headers that platform_mutex.cpp needs
+    # (matches lispBM/lispbm.pri).
+    target_include_directories(vesc_tool PRIVATE
+        $<$<COMPILE_LANGUAGE:C>:${VT_LBM}/include>
+        $<$<COMPILE_LANGUAGE:C>:${VT_LBM}/include/extensions>
+        $<$<COMPILE_LANGUAGE:C>:${VT_LBM}/src/extensions>
+        $<$<COMPILE_LANGUAGE:C>:${VT_LBM}/utils>
+        $<$<COMPILE_LANGUAGE:C>:${VT_LBM}/repl>
+        ${VT_LBM}/platform/qt5/include)
 endif()
 
 if(ANDROID)
@@ -149,7 +225,8 @@ if(ANDROID)
     # Generate AndroidManifest.xml from the .in template.
     # The .in file uses @VAR@ CMake tokens for version substitution; %%...%% tokens
     # are androiddeployqt placeholders that configure_file leaves intact.
-    set(VT_ANDROID_VERSION 223)
+    # Matches vesc_tool.pro: VT_ANDROID_VERSION = VT_ANDROID_VERSION_ARM64.
+    set(VT_ANDROID_VERSION 222)
     configure_file(
         ${CMAKE_CURRENT_SOURCE_DIR}/android/AndroidManifest.xml.in
         ${CMAKE_CURRENT_SOURCE_DIR}/android/AndroidManifest.xml
@@ -159,8 +236,13 @@ if(ANDROID)
         QT_ANDROID_PACKAGE_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/android
         QT_ANDROID_VERSION_NAME ${VT_VERSION}
         QT_ANDROID_VERSION_CODE ${VT_ANDROID_VERSION}
-        QT_ANDROID_TARGET_SDK_VERSION 34
+        QT_ANDROID_TARGET_SDK_VERSION 36
         QT_ANDROID_MIN_SDK_VERSION 28)
+
+    # Ride session bridge to RideService.java (matches vesc_tool.pro android:).
+    target_sources(vesc_tool PRIVATE android/ridebridge.cpp)
+    # QtCore private API (qandroidextras_p.h) — vesc_tool.pro: android: QT += core-private
+    target_link_libraries(vesc_tool PRIVATE Qt${QT_VERSION_MAJOR}::CorePrivate)
 endif()
 
 # systemcommandexecutor.h uses QProcess, which is unavailable on iOS.
@@ -178,7 +260,28 @@ if(IOS)
     # Objective-C++ source only compiled on iOS.
     target_sources(vesc_tool PRIVATE
         ios/src/setIosParameters.h
-        ios/src/setIosParameters.mm)
+        ios/src/setIosParameters.mm
+        ios/src/phoneImu.mm)
+    target_link_libraries(vesc_tool PRIVATE "-framework CoreMotion")
+
+    # Live Activity bridge: mobile/ridesession.cpp calls the vesc_live_activity_*
+    # C functions implemented in Swift (matches ios/live_activity.pri).
+    # NOTE: the VESCRideActivity widget extension (.appex) that live_activity.pri
+    # builds with xcodebuild and embeds into PlugIns/ is not ported yet; without
+    # it the bridge links and runs but no Live Activity is shown.
+    enable_language(Swift)
+    target_sources(vesc_tool PRIVATE
+        ios/LiveActivity/LiveActivityBridge.swift
+        ios/LiveActivity/RideActivityAttributes.swift)
+    set_target_properties(vesc_tool PROPERTIES
+        XCODE_ATTRIBUTE_SWIFT_VERSION 5.0
+        XCODE_ATTRIBUTE_CLANG_ENABLE_MODULES YES
+        XCODE_ATTRIBUTE_ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES YES)
+
+    # Links the map plugin for the log viewer; static builds do not get it
+    # from the QML import (matches vesc_tool.pro: ios: QT += location).
+    find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Location)
+    target_link_libraries(vesc_tool PRIVATE Qt${QT_VERSION_MAJOR}::Location)
 
     target_compile_definitions(vesc_tool PRIVATE USE_MOBILE QT_NO_PRINTER)
 
@@ -247,6 +350,7 @@ target_sources(vesc_tool PRIVATE
     res_lisp.qrc
     res_qml.qrc
     res/config/res_config.qrc
+    res/qml_compat/res_qml_compat.qrc
     res_fw_bms.qrc
     res_neutral.qrc
 )

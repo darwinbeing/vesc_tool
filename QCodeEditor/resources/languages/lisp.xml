@@ -69,6 +69,7 @@
 <section name="Global">
 <name>little-endian</name>
 <name>big-endian</name>
+<name>dbc</name>
 <name>pin-mode-out</name>
 <name>pin-mode-od</name>
 <name>pin-mode-od-pu</name>
@@ -384,6 +385,7 @@
 <name>raw-mod-beta-measured</name>
 <name>raw-hall</name>
 <name>uart-start</name>
+<name>uart-select</name>
 <name>uart-stop</name>
 <name>uart-write</name>
 <name>uart-read</name>
@@ -450,6 +452,12 @@
 <name>bufget-u24</name>
 <name>bufget-u32</name>
 <name>bufget-f32</name>
+<name>bufset-bits-u</name>
+<name>bufget-bits-i</name>
+<name>bufset-bits-u</name>
+<name>bufget-bits-i</name>
+<name>bufset-bits-f32</name>
+<name>bufget-bits-f32</name>
 <name>buflen</name>
 <name>bufclear</name>
 <name>bufcpy</name>
@@ -609,5 +617,8 @@
 <name>mutex-unlock</name>
 <name>cmds-start-stop</name>
 <name>cmds-proc</name>
+<name>pkt-enc</name>
+<name>pkt-dec-alloc</name>
+<name>pkt-dec</name>
 </section>
 </root>

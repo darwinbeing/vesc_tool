@@ -46,6 +46,7 @@
 #include "packet.h"
 #include "tcpserversimple.h"
 #include "udpserversimple.h"
+#include "virtualvesc.h"
 
 #ifdef HAS_BLUETOOTH
 #include "bleuart.h"
@@ -69,6 +70,8 @@ class VescInterface : public QObject
 public:
     explicit VescInterface(QObject *parent = nullptr);
     ~VescInterface();
+    void holdBleHighPriority();
+    void releaseBleHighPriority();
     Q_INVOKABLE Commands *commands() const;
     Q_INVOKABLE ConfigParams *mcConfig();
     Q_INVOKABLE ConfigParams *appConfig();
@@ -155,6 +158,8 @@ public:
     Q_INVOKABLE void setKeepScreenOn(bool on);
     Q_INVOKABLE bool useWakeLock();
     Q_INVOKABLE void setUseWakeLock(bool on);
+    Q_INVOKABLE bool bleAlwaysHighPriority();
+    Q_INVOKABLE void setBleAlwaysHighPriority(bool on);
     Q_INVOKABLE bool setWakeLock(bool lock);
     Q_INVOKABLE bool getLoadQmlUiOnConnect() const;
     Q_INVOKABLE void setLoadQmlUiOnConnect(bool loadQmlUiOnConnect);
@@ -165,13 +170,14 @@ public:
     Q_INVOKABLE bool askQmlLoad() const;
     Q_INVOKABLE void setAskQmlLoad(bool newAskQmlLoad);
 
+    Q_INVOKABLE void storeBlePreferred(QString address, bool preferred);
+    Q_INVOKABLE bool getBlePreferred(QString address);
+
 #ifdef HAS_BLUETOOTH
     Q_INVOKABLE BleUart* bleDevice();
     Q_INVOKABLE void storeBleName(QString address, QString name);
     Q_INVOKABLE QString getBleName(QString address);
     Q_INVOKABLE QString getLastBleAddr() const;
-    Q_INVOKABLE void storeBlePreferred(QString address, bool preferred);
-    Q_INVOKABLE bool getBlePreferred(QString address);
     Q_INVOKABLE bool hasBluetooth() {return true;}
 #else
     Q_INVOKABLE BleUartDummy* bleDevice() {return mBleUart;}
@@ -200,6 +206,8 @@ public:
     Q_INVOKABLE void connectTcpHub(QString server, int port, QString id, QString pass);
     Q_INVOKABLE void connectUdp(QString server, int port);
     Q_INVOKABLE void connectBle(QString address);
+    Q_INVOKABLE void connectVirtual();
+    Q_INVOKABLE bool isVirtualConnected() const;
     Q_INVOKABLE bool isAutoconnectOngoing() const;
     Q_INVOKABLE double getAutoconnectProgress() const;
     Q_INVOKABLE QVector<int> scanCan();
@@ -234,6 +242,8 @@ public:
     Q_INVOKABLE void confClearBackups();
     Q_INVOKABLE QString confBackupName(QString uuid);
 
+    Q_INVOKABLE bool loadCachedConfigs();
+
     Q_INVOKABLE bool deserializeFailedSinceConnected();
 
     Q_INVOKABLE FW_RX_PARAMS getLastFwRxParams();
@@ -247,6 +257,8 @@ public:
     Q_INVOKABLE bool qmlAppLoaded();
     Q_INVOKABLE QString qmlHw();
     Q_INVOKABLE QString qmlApp();
+    Q_INVOKABLE QString qmlHwUrl();
+    Q_INVOKABLE QString qmlAppUrl();
 
     Q_INVOKABLE QString getLastTcpHubVescID() const;
     Q_INVOKABLE QString getLastTcpHubVescPass() const;
@@ -270,9 +282,6 @@ public:
     bool ignoreCustomConfigs() const;
     void setIgnoreCustomConfigs(bool newIgnoreCustomConfigs);
 
-    bool ignoreTestVersion() const;
-    void setIgnoreTestVersion(bool ignore);
-
     Q_INVOKABLE bool reconnectLastCan();
     Q_INVOKABLE void setReconnectLastCan(bool set);
 
@@ -284,6 +293,9 @@ public:
 
     Q_INVOKABLE bool isBlockFwSwap() const;
     Q_INVOKABLE void setBlockFwSwap(bool newBlockFwSwap);
+
+    Q_INVOKABLE bool cacheMcConf();
+    Q_INVOKABLE bool cacheAppConf();
 
 signals:
     void statusMessage(const QString &msg, bool isGood);
@@ -340,7 +352,7 @@ private slots:
     void appconfUpdated();
     void mcconfUpdated();
     void ackReceived(QString ackType);
-    void customConfigRx(int confId, QByteArray data);
+    void customConfigRx(int confId, QByteArray data, bool isDefault);
 
 private:
     typedef enum {
@@ -351,6 +363,7 @@ private:
         CONN_BLE,
         CONN_UDP,
         CONN_TCP_HUB,
+        CONN_VIRTUAL,
     } conn_t;
 
     QSettings mSettings;
@@ -361,6 +374,7 @@ private:
     QStringList mPairedUuids;
     TcpServerSimple *mTcpServer;
     UdpServerSimple *mUdpServer;
+    QUdpSocket *mBroadcastSocket;
     QTimer *mTimerBroadcast;
     QTimer *mTimerConfigUpdate;
     QVariantList mTcpHubDevs;
@@ -375,8 +389,10 @@ private:
 
     bool mQmlHwLoaded;
     QString mQmlHw;
+    QString mQmlHwFile;
     bool mQmlAppLoaded;
     QString mQmlApp;
+    QString mQmlAppFile;
 
     QTimer *mTimer;
     Packet *mPacket;
@@ -436,6 +452,9 @@ private:
     QHostAddress mLastUdpServer;
     int mLastUdpPort;
 
+    VirtualVesc *mVirtualVesc;
+    bool mVirtualConnected;
+
 #ifdef HAS_BLUETOOTH
     BleUart *mBleUart;
     QString mLastBleAddr;
@@ -483,12 +502,12 @@ private:
     bool mUseImperialUnits;
     bool mKeepScreenOn;
     bool mUseWakeLock;
+    bool mBleAlwaysHighPriority;
     bool mLoadQmlUiOnConnect;
     bool mAllowScreenRotation;
     bool mSpeedGaugeUseNegativeValues;
     bool mAskQmlLoad;
     bool mIgnoreCustomConfigs;
-    bool mIgnoreTestVersion;
 
     void updateFwRx(bool fwRx);
     void setLastConnectionType(conn_t type);

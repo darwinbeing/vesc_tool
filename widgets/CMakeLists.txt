@@ -1,5 +1,4 @@
 target_sources(vesc_tool PRIVATE
-    batttempplot.cpp batttempplot.h
     canlistitem.cpp canlistitem.h
     experimentplot.cpp experimentplot.h experimentplot.ui
     parameditbitfield.cpp parameditbitfield.h parameditbitfield.ui
