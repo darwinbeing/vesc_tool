@@ -29,9 +29,11 @@ permissions:
 
 jobs:
   build:
-    # macos-15 jobs kept failing with "The job was not acquired by Runner";
-    # macos-latest is macOS 26 on Apple Silicon.
-    runs-on: macos-latest
+    # Built on the Intel runner: Apple Silicon jobs (macos-15, macos-latest)
+    # repeatedly failed with "The job was not acquired by Runner" for lack of
+    # capacity. An Intel Mac builds the same iOS app (the SDK and Qt's host
+    # tools are the same; device builds target arm64 either way).
+    runs-on: macos-26-intel
     steps:
       - name: Clone Repository
         uses: actions/checkout@v4
