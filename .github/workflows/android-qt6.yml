@@ -84,7 +84,9 @@ jobs:
         uses: jurplel/install-qt-action@v4
         with:
           version: 6.12.0
-          host: linux
+          # Qt >= 6.7 publishes Android only under the "all_os" host; with
+          # "linux" install-qt-action cannot resolve 6.12.0.
+          host: all_os
           target: android
           arch: android_arm64_v8a
           modules: qt5compat qtconnectivity qtserialport qtserialbus qtpositioning qtlocation qt3d qtquick3d qtshadertools qtimageformats qttasktree
