@@ -65,6 +65,14 @@ jobs:
           VT_VERSION=$(grep -m1 VT_VERSION vesc_tool.pro  | awk -F= '{ print $2 }' | sed 's/[ ",]//g')
           echo "VERSION=${VT_VERSION}" >> $GITHUB_OUTPUT
           echo "PACKAGE_VERSION=${VT_VERSION}" >> $GITHUB_ENV
+          # Upstream is Qt6-only from 8.00 on (vesc_tool.pro needs core5compat/
+          # openglwidgets, QML uses version-less imports), so the Qt5 workflows
+          # can only build older versions. 8.00+ gets the Qt6 builds only.
+          if [ "${VT_VERSION%%.*}" -lt 8 ]; then
+            echo "BUILD_QT5=true" >> $GITHUB_OUTPUT
+          else
+            echo "BUILD_QT5=false" >> $GITHUB_OUTPUT
+          fi
           export VT_VERSION
           export PRERELEASE="${{ inputs.prerelease }}"
           bash .workflow-src/.github/scripts/generate_release_notes.sh
@@ -116,42 +124,49 @@ jobs:
           prerelease: ${{ inputs.prerelease }}
           target_commit: ${{ env.VT_REF }}
       - name: Invoke workflow Windows
+        if: steps.GetVersion.outputs.BUILD_QT5 == 'true'
         uses: benc-uk/workflow-dispatch@v1
         with:
           workflow: Windows
           token: ${{ secrets.GITHUB_TOKEN }}
           inputs: '{ "vt_ver": "${{ inputs.vt_ver }}", "fw_ver": "${{ inputs.fw_ver }}", "prerelease": "${{ inputs.prerelease }}", "release_notes": ${{ toJSON(inputs.release_notes) }} }'
       - name: Invoke workflow Linux
+        if: steps.GetVersion.outputs.BUILD_QT5 == 'true'
         uses: benc-uk/workflow-dispatch@v1
         with:
           workflow: Linux
           token: ${{ secrets.GITHUB_TOKEN }}
           inputs: '{ "vt_ver": "${{ inputs.vt_ver }}", "fw_ver": "${{ inputs.fw_ver }}", "prerelease": "${{ inputs.prerelease }}", "release_notes": ${{ toJSON(inputs.release_notes) }} }'
       - name: Invoke workflow macOS x86_64
+        if: steps.GetVersion.outputs.BUILD_QT5 == 'true'
         uses: benc-uk/workflow-dispatch@v1
         with:
           workflow: macOS-x86_64
           token: ${{ secrets.GITHUB_TOKEN }}
           inputs: '{ "vt_ver": "${{ inputs.vt_ver }}", "fw_ver": "${{ inputs.fw_ver }}", "os_ver": "macos-15", "xcode_ver": "16.4", "prerelease": "${{ inputs.prerelease }}", "release_notes": ${{ toJSON(inputs.release_notes) }} }'
       - name: Invoke workflow macOS arm64
+        if: steps.GetVersion.outputs.BUILD_QT5 == 'true'
         uses: benc-uk/workflow-dispatch@v1
         with:
           workflow: macOS-arm64
           token: ${{ secrets.GITHUB_TOKEN }}
           inputs: '{ "vt_ver": "${{ inputs.vt_ver }}", "fw_ver": "${{ inputs.fw_ver }}", "os_ver": "macos-14", "xcode_ver": "15.1", "prerelease": "${{ inputs.prerelease }}", "release_notes": ${{ toJSON(inputs.release_notes) }} }'
       - name: Invoke workflow macOS universal
+        if: steps.GetVersion.outputs.BUILD_QT5 == 'true'
         uses: benc-uk/workflow-dispatch@v1
         with:
           workflow: macOS-universal
           token: ${{ secrets.GITHUB_TOKEN }}
           inputs: '{ "vt_ver": "${{ inputs.vt_ver }}", "fw_ver": "${{ inputs.fw_ver }}", "os_ver": "macos-14", "xcode_ver": "15.1", "prerelease": "${{ inputs.prerelease }}", "release_notes": ${{ toJSON(inputs.release_notes) }} }'
       - name: Invoke workflow Android
+        if: steps.GetVersion.outputs.BUILD_QT5 == 'true'
         uses: benc-uk/workflow-dispatch@v1
         with:
           workflow: Android
           token: ${{ secrets.GITHUB_TOKEN }}
           inputs: '{ "vt_ver": "${{ inputs.vt_ver }}", "fw_ver": "${{ inputs.fw_ver }}", "prerelease": "${{ inputs.prerelease }}", "release_notes": ${{ toJSON(inputs.release_notes) }} }'
       - name: Invoke workflow iOS
+        if: steps.GetVersion.outputs.BUILD_QT5 == 'true'
         uses: benc-uk/workflow-dispatch@v1
         with:
           workflow: iOS
