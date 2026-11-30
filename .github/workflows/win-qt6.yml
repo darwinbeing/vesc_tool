@@ -102,7 +102,10 @@ jobs:
         run: |
           mkdir -p res/firmwares
           cp -rv "${FW_TMP_DIR}"/* res/firmwares/ || true
+          # C with clang-cl: LispBM (Virtual ESC) needs GNU C extensions that
+          # cl.exe cannot compile. C++ stays on cl.
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=clang-cl \
             -DCMAKE_PREFIX_PATH="${CMAKE_PREFIX_PATH}"
       - name: Build
         shell: bash
