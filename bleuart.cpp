@@ -23,6 +23,10 @@
 #include <QDebug>
 #include <QLowEnergyConnectionParameters>
 #include <QSettings>
+#if defined(Q_OS_ANDROID) || defined(Q_OS_MACOS) || defined(Q_OS_IOS)
+#include <QCoreApplication>
+#include <QPermissions>
+#endif
 
 BleUart::BleUart(QObject *parent) : QObject(parent)
 {
@@ -32,6 +36,9 @@ BleUart::BleUart(QObject *parent) : QObject(parent)
     mConnectDone = false;
     mScanFinished = true;
     mInitDone = false;
+    mHighPriorityHolds = 0;
+    mHighPriorityAlways = false;
+    mHighPriorityRequested = false;
 
     mServiceUuid = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
     mRxUuid = "6e400002-b5a3-f393-e0a9-e50e24dcca9e";
@@ -52,15 +59,63 @@ BleUart::~BleUart() {
 
 void BleUart::startScan()
 {
+#if defined(Q_OS_MACOS) || defined(Q_OS_IOS)
+    QBluetoothPermission bluetooth;
+    if (qApp->checkPermission(bluetooth) != Qt::PermissionStatus::Granted) {
+        qApp->requestPermission(bluetooth, this, [this](const QPermission &permission) {
+            if (permission.status() == Qt::PermissionStatus::Granted) {
+                startScan();
+            } else {
+                mScanFinished = true;
+                emit scanDone(QVariantMap(), true);
+                emit bleError(tr("Bluetooth permission is required. "
+                                 "Allow Bluetooth in the application settings."));
+            }
+        });
+        return;
+    }
+#endif
+#ifdef Q_OS_ANDROID
+    QLocationPermission location;
+    location.setAccuracy(QLocationPermission::Precise);
+    if (qApp->checkPermission(location) != Qt::PermissionStatus::Granted) {
+        qApp->requestPermission(location, this, [this](const QPermission &permission) {
+            if (permission.status() == Qt::PermissionStatus::Granted) {
+                startScan();
+            } else {
+                mScanFinished = true;
+                emit scanDone(QVariantMap(), true);
+                emit bleError(tr("BLE scan requires precise location permission. "
+                                 "Allow precise location in the application settings."));
+            }
+        });
+        return;
+    }
+#endif
     init();
 
     mDevs.clear();
-    mDeviceDiscoveryAgent->start(QBluetoothDeviceDiscoveryAgent::LowEnergyMethod);
+    mRssi.clear();
     mScanFinished = false;
+    mDeviceDiscoveryAgent->start(QBluetoothDeviceDiscoveryAgent::LowEnergyMethod);
 }
 
 void BleUart::startConnect(QString addr)
 {
+#if defined(Q_OS_MACOS) || defined(Q_OS_IOS)
+    QBluetoothPermission bluetooth;
+    if (qApp->checkPermission(bluetooth) != Qt::PermissionStatus::Granted) {
+        qApp->requestPermission(bluetooth, this, [this, addr](const QPermission &permission) {
+            if (permission.status() == Qt::PermissionStatus::Granted) {
+                startConnect(addr);
+            } else {
+                emit bleError(tr("Bluetooth permission is required. "
+                                 "Allow Bluetooth in the application settings."));
+            }
+        });
+        return;
+    }
+#endif
     init();
 
     disconnectBle();
@@ -73,19 +128,18 @@ void BleUart::startConnect(QString addr)
     // a controller using a devices address is not supported on macOS or iOS.
     QBluetoothDeviceInfo deviceInfo = QBluetoothDeviceInfo();
     deviceInfo.setDeviceUuid(QBluetoothUuid(addr));
-    mControl = new QLowEnergyController(deviceInfo);
-
 #else
-    mControl = new QLowEnergyController(QBluetoothAddress(addr));
+    QBluetoothDeviceInfo deviceInfo = QBluetoothDeviceInfo(QBluetoothAddress(addr), "VescBLE", 0);
 #endif
 
+    mControl = QLowEnergyController::createCentral(deviceInfo);
     mControl->setRemoteAddressType(QLowEnergyController::RandomAddress);
 
     connect(mControl, SIGNAL(serviceDiscovered(QBluetoothUuid)),
             this, SLOT(serviceDiscovered(QBluetoothUuid)));
     connect(mControl, SIGNAL(discoveryFinished()),
             this, SLOT(serviceScanDone()));
-    connect(mControl, SIGNAL(error(QLowEnergyController::Error)),
+    connect(mControl, SIGNAL(errorOccurred(QLowEnergyController::Error)),
             this, SLOT(controllerError(QLowEnergyController::Error)));
     connect(mControl, SIGNAL(connected()),
             this, SLOT(deviceConnected()));
@@ -125,10 +179,69 @@ bool BleUart::isConnecting()
     return mControl && !mConnectDone;
 }
 
+// While held, a short connection interval is requested, which speeds up long
+// series of request-response round trips, like reading configs and UIs, at the
+// cost of more power use. Holds are counted, each has to be released.
+void BleUart::holdHighConnectionPriority()
+{
+    mHighPriorityHolds++;
+    updateConnectionPriority();
+}
+
+void BleUart::releaseHighConnectionPriority()
+{
+    if (mHighPriorityHolds > 0) {
+        mHighPriorityHolds--;
+    }
+    updateConnectionPriority();
+}
+
+// Keeps high priority on all the time, regardless of holds.
+void BleUart::setAlwaysHighConnectionPriority(bool always)
+{
+    mHighPriorityAlways = always;
+    updateConnectionPriority();
+}
+
+// Requests the connection priority needed now, when it changes. Balanced is
+// only requested after high was, so that a connection that never needed high
+// priority keeps the interval Android picked for it (the balanced request can
+// give a longer one).
+void BleUart::updateConnectionPriority()
+{
+#ifdef Q_OS_ANDROID
+    if (!isConnected()) {
+        return;
+    }
+
+    bool high = mHighPriorityAlways || mHighPriorityHolds > 0;
+    if (high == mHighPriorityRequested) {
+        return;
+    }
+    mHighPriorityRequested = high;
+
+    // Android only takes a connection priority, Qt maps the minimum interval to
+    // it: below 30 ms is HIGH (11.25 - 15 ms interval), 30 - 100 ms is BALANCED
+    // (30 - 50 ms).
+    QLowEnergyConnectionParameters param;
+    if (high) {
+        param.setIntervalRange(7.5, 15);
+    } else {
+        param.setIntervalRange(30, 50);
+    }
+    mControl->requestConnectionUpdate(param);
+#endif
+}
+
 void BleUart::emitScanDone()
 {
     mConnectTimeoutTimer.stop();
     emit scanDone(mDevs, mScanFinished);
+}
+
+int BleUart::getRssi(QString addr)
+{
+    return mRssi.value(addr);
 }
 
 void BleUart::writeData(QByteArray data)
@@ -176,14 +289,11 @@ void BleUart::addDevice(const QBluetoothDeviceInfo &dev)
             set.endArray();
         }
 
-#if defined(Q_OS_WIN)
-        mDevs.insert(addr, dev.name());
-#else
         if(preferred || dev.serviceUuids().contains(QBluetoothUuid(QUuid("6e400001-b5a3-f393-e0a9-e50e24dcca9e")))) {
             mDevs.insert(addr, dev.name());
         }
-#endif
 
+        mRssi.insert(addr, dev.rssi());
         mConnectTimeoutTimer.stop();
         emit scanDone(mDevs, false);
     }
@@ -237,7 +347,7 @@ void BleUart::serviceScanDone()
 
         connect(mService, SIGNAL(stateChanged(QLowEnergyService::ServiceState)),
                 this, SLOT(serviceStateChanged(QLowEnergyService::ServiceState)));
-        connect(mService, SIGNAL(error(QLowEnergyService::ServiceError)),
+        connect(mService, SIGNAL(errorOccurred(QLowEnergyService::ServiceError)),
                 this, SLOT(serviceError(QLowEnergyService::ServiceError)));
         connect(mService, SIGNAL(characteristicChanged(QLowEnergyCharacteristic,QByteArray)),
                 this, SLOT(updateData(QLowEnergyCharacteristic,QByteArray)));
@@ -284,7 +394,7 @@ void BleUart::serviceStateChanged(QLowEnergyService::ServiceState s)
         emit unintentionalDisconnect();
         break;
     }
-    case QLowEnergyService::ServiceDiscovered: {
+    case QLowEnergyService::RemoteServiceDiscovered: {
         if (!mService) {
             qWarning() << "mService invalid";
             return;
@@ -310,7 +420,7 @@ void BleUart::serviceStateChanged(QLowEnergyService::ServiceState s)
         // Bluetooth LE spec Where a characteristic can be notified, a Client Characteristic Configuration descriptor
         // shall be included in that characteristic as required by the Bluetooth Core Specification
         // Tx notify is enabled
-        mNotificationDescTx = txChar.descriptor(QBluetoothUuid::ClientCharacteristicConfiguration);
+        mNotificationDescTx = txChar.clientCharacteristicConfiguration();
 
         if (mNotificationDescTx.isValid()) {
             // enable notification
@@ -344,6 +454,11 @@ void BleUart::confirmedDescriptorWrite(const QLowEnergyDescriptor &d, const QByt
     } else {
         mConnectDone = true;
         mConnectTimeoutTimer.stop();
+
+        // A new connection starts with the interval Android picks
+        mHighPriorityRequested = false;
+        updateConnectionPriority();
+
         emit connected();
     }
 }
@@ -381,7 +496,18 @@ void BleUart::init()
 
     connect(mDeviceDiscoveryAgent, SIGNAL(deviceDiscovered(const QBluetoothDeviceInfo&)),
             this, SLOT(addDevice(const QBluetoothDeviceInfo&)));
-    connect(mDeviceDiscoveryAgent, SIGNAL(error(QBluetoothDeviceDiscoveryAgent::Error)),
+#if defined(Q_OS_WIN)
+    // Windows reports a device before its scan response, where VESC devices have the UART service, and only
+    // the updates after that have the service
+    connect(mDeviceDiscoveryAgent, &QBluetoothDeviceDiscoveryAgent::deviceUpdated,
+            this, [this](const QBluetoothDeviceInfo &dev) {
+        if (!mDevs.contains(dev.address().toString()) &&
+                dev.serviceUuids().contains(QBluetoothUuid(QUuid(mServiceUuid)))) {
+            addDevice(dev);
+        }
+    });
+#endif
+    connect(mDeviceDiscoveryAgent, SIGNAL(errorOccurred(QBluetoothDeviceDiscoveryAgent::Error)),
             this, SLOT(deviceScanError(QBluetoothDeviceDiscoveryAgent::Error)));
     connect(mDeviceDiscoveryAgent, SIGNAL(finished()), this, SLOT(scanFinished()));
 

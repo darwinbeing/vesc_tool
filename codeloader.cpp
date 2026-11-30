@@ -31,6 +31,7 @@
 #include <QQmlEngine>
 #include <QQmlComponent>
 #include <QQuickItem>
+#include <QScopeGuard>
 
 CodeLoader::CodeLoader(QObject *parent) : QObject(parent)
 {
@@ -378,10 +379,11 @@ bool CodeLoader::lispUpload(VByteArray vb)
     data.vbAppendUint16(crc);
     data.append(vb);
 
-    // The ESP32 partition table has 512k space for LispBM scripts. The STM32
+    // Some ESP32s have very large partition sizes. The STM32
     // has one 128k flash page. Subtract 6 bytes for fw size and crc.
+    // TODO: Implement a proper size check.
     auto fwParams = mVesc->getLastFwRxParams();
-    int max_size = 1024 * 512 - 6;
+    int max_size = 1024 * 1024 * 8 - 6;
     if (fwParams.hwType == HW_TYPE_VESC) {
         max_size = 1024 * 128 - 6;
     }
@@ -391,7 +393,7 @@ bool CodeLoader::lispUpload(VByteArray vb)
         return false;
     }
 
-    auto waitWriteRes = [this]() {
+    auto waitWriteRes = [this](quint32 expectedOffset) {
         int res = -10;
 
         QEventLoop loop;
@@ -399,10 +401,11 @@ bool CodeLoader::lispUpload(VByteArray vb)
         timeoutTimer.setSingleShot(true);
         timeoutTimer.start(1000);
         auto conn = connect(mVesc->commands(), &Commands::lispWriteCodeRx,
-                            [&res,&loop](bool erRes, quint32 offset) {
-            (void)offset;
-            res = erRes ? 1 : -1;
-            loop.quit();
+                            [&res,&loop,expectedOffset](bool erRes, quint32 offset) {
+            if (offset == expectedOffset) {
+                res = erRes ? 1 : -1;
+                loop.quit();
+            }
         });
 
         connect(&timeoutTimer, SIGNAL(timeout()), &loop, SLOT(quit()));
@@ -417,7 +420,7 @@ bool CodeLoader::lispUpload(VByteArray vb)
         int res = -10;
         while (tries > 0) {
             mVesc->commands()->lispWriteCode(data, offset);
-            if ((res = waitWriteRes()) >= 0) {
+            if ((res = waitWriteRes(offset)) >= 0) {
                 return res;
             }
             tries--;
@@ -425,6 +428,9 @@ bool CodeLoader::lispUpload(VByteArray vb)
 
         return res;
     };
+
+    mVesc->holdBleHighPriority();
+    auto releaseBleGuard = qScopeGuard([this] { mVesc->releaseBleHighPriority(); });
 
     auto sizeTotal = data.size();
     quint32 offset = 0;
@@ -512,6 +518,9 @@ bool CodeLoader::lispStream(VByteArray vb, qint8 mode)
         disconnect(conn);
         return res;
     };
+
+    mVesc->holdBleHighPriority();
+    auto releaseBleGuard = qScopeGuard([this] { mVesc->releaseBleHighPriority(); });
 
     qint32 offset = 0;
     qint32 size_tot = vb.size();
@@ -744,7 +753,7 @@ QByteArray CodeLoader::qmlCompress(QString script)
 
 bool CodeLoader::qmlUpload(QByteArray script, bool isFullscreen)
 {
-    auto waitWriteRes = [this]() {
+    auto waitWriteRes = [this](quint32 expectedOffset) {
         int res = -10;
 
         QEventLoop loop;
@@ -752,10 +761,11 @@ bool CodeLoader::qmlUpload(QByteArray script, bool isFullscreen)
         timeoutTimer.setSingleShot(true);
         timeoutTimer.start(1000);
         auto conn = connect(mVesc->commands(), &Commands::writeQmluiResReceived,
-                            [&res,&loop](bool erRes, quint32 offset) {
-            (void)offset;
-            res = erRes ? 1 : -1;
-            loop.quit();
+                            [&res,&loop,expectedOffset](bool erRes, quint32 offset) {
+            if (offset == expectedOffset) {
+                res = erRes ? 1 : -1;
+                loop.quit();
+            }
         });
 
         connect(&timeoutTimer, SIGNAL(timeout()), &loop, SLOT(quit()));
@@ -770,7 +780,7 @@ bool CodeLoader::qmlUpload(QByteArray script, bool isFullscreen)
         int res = -10;
         while (tries > 0) {
             mVesc->commands()->qmlUiWrite(data, offset);
-            if ((res = waitWriteRes()) >= 0) {
+            if ((res = waitWriteRes(offset)) >= 0) {
                 return res;
             }
             tries--;
@@ -794,9 +804,14 @@ bool CodeLoader::qmlUpload(QByteArray script, bool isFullscreen)
         return false;
     }
 
+    mVesc->holdBleHighPriority();
+    auto releaseBleGuard = qScopeGuard([this] { mVesc->releaseBleHighPriority(); });
+
     quint32 offset = 0;
     bool ok = true;
-    while (data.size() > 0) {
+    auto sizeTotal = data.size();
+    mAbortDownloadUpload = false;
+    while (data.size() > 0 && !mAbortDownloadUpload) {
         const int chunkSize = 384;
         int sz = data.size() > chunkSize ? chunkSize : data.size();
 
@@ -806,8 +821,16 @@ bool CodeLoader::qmlUpload(QByteArray script, bool isFullscreen)
             break;
         }
 
+        emit qmlUploadProgress(sizeTotal - data.size(), sizeTotal);
+
         offset += sz;
         data.remove(0, sz);
+    }
+
+    emit qmlUploadProgress(sizeTotal, sizeTotal);
+
+    if (mAbortDownloadUpload) {
+        ok = false;
     }
 
     return ok;
@@ -858,6 +881,18 @@ QByteArray CodeLoader::packVescPackage(VescPackage pkg)
         data.vbAppendString("pkgDescQml");
         data.vbAppendInt32(dataRaw.size());
         data.append(dataRaw);
+    }
+
+    if (!pkg.icon.isEmpty()) {
+        data.vbAppendString("icon");
+        data.vbAppendInt32(pkg.icon.size());
+        data.append(pkg.icon);
+    }
+
+    if (!pkg.iconLight.isEmpty()) {
+        data.vbAppendString("iconLight");
+        data.vbAppendInt32(pkg.iconLight.size());
+        data.append(pkg.iconLight);
     }
 
     data.vbAppendString("qmlIsFullscreen");
@@ -929,6 +964,18 @@ VescPackage CodeLoader::unpackVescPackage(QByteArray data)
             vb.remove(0, len);
             pkg.pkgDescQml = QString::fromUtf8(dataRaw);
             pkg.loadOk = true;
+        } else if (name == "icon") {
+            auto len = vb.vbPopFrontInt32();
+            auto dataRaw = vb.left(len);
+            vb.remove(0, len);
+            pkg.icon = dataRaw;
+            pkg.loadOk = true;
+        } else if (name == "iconLight") {
+            auto len = vb.vbPopFrontInt32();
+            auto dataRaw = vb.left(len);
+            vb.remove(0, len);
+            pkg.iconLight = dataRaw;
+            pkg.loadOk = true;
         } else {
             // Unknown identifier, skip
             auto len = vb.vbPopFrontInt32();
@@ -976,15 +1023,32 @@ bool CodeLoader::installVescPackage(VescPackage pkg)
         return false;
     }
 
+    mVesc->holdBleHighPriority();
+    auto releaseBleGuard = qScopeGuard([this] { mVesc->releaseBleHighPriority(); });
+
     bool res = true;
-    QByteArray qml;
+    QByteArray qmlData;
 
     if (!pkg.qmlFile.isEmpty()) {
-        qml = qmlCompress(pkg.qmlFile);
-        res = qmlErase(qml.size() + 100);
+        qmlData = qmlCompress(pkg.qmlFile);
+    }
+
+    qint64 lispSize = pkg.lispData.size();
+    qint64 qmlSize  = qmlData.size();
+    qint64 totalBytes = lispSize + qmlSize;
+
+    emit pkgInstallProgress(0, totalBytes);
+
+    auto connQml = connect(this, &CodeLoader::qmlUploadProgress,
+                           [this, totalBytes](qint64 bytes, qint64) {
+                               emit pkgInstallProgress(bytes, totalBytes);
+                           });
+
+    if (!qmlData.isEmpty()) {
+        res = qmlErase(qmlData.size() + 100);
 
         if (res) {
-            res = qmlUpload(qml, pkg.qmlIsFullscreen);
+            res = qmlUpload(qmlData, pkg.qmlIsFullscreen);
         }
     } else {
         if (mVesc && mVesc->isPortConnected() && mVesc->getLastFwRxParams().hasQmlApp) {
@@ -992,21 +1056,34 @@ bool CodeLoader::installVescPackage(VescPackage pkg)
         }
     }
 
-    if (res) {
-        if (!pkg.lispData.isEmpty()) {
-            res = lispErase(pkg.lispData.size() + 100);
+    disconnect(connQml);
+
+    if (!res) {
+        emit pkgInstallProgress(totalBytes, totalBytes);
+        return res;
+    }
+
+    auto connLisp = connect(this, &CodeLoader::lispUploadProgress,
+                            [this, qmlSize, totalBytes](qint64 bytes, qint64) {
+                                emit pkgInstallProgress(qmlSize + bytes, totalBytes);
+                            });
+
+    if (!pkg.lispData.isEmpty()) {
+        res = lispErase(pkg.lispData.size() + 100);
+
+        if (res) {
+            res = lispUpload(VByteArray(pkg.lispData));
 
             if (res) {
-                res = lispUpload(VByteArray(pkg.lispData));
-
-                if (res) {
-                    mVesc->commands()->lispSetRunning(1);
-                }
+                mVesc->commands()->lispSetRunning(1);
             }
-        } else {
-            res = lispErase(16);
         }
+    } else {
+        res = lispErase(16);
     }
+
+    disconnect(connLisp);
+    emit pkgInstallProgress(totalBytes, totalBytes);
 
     Utility::sleepWithEventLoop(500);
     mVesc->reloadFirmware();
@@ -1243,6 +1320,40 @@ bool CodeLoader::createPackageFromDescription(QString path, VescPackage *pkgRes,
                 qDebug() << "Package qml found!";
             } else {
                 qWarning() << "Could not open qml file.";
+                result = false;
+            }
+        }
+    }
+
+    prop = qmlItem->property("icon");
+    if (prop.isValid()) {
+        auto iconPath = prop.toString();
+
+        if (!iconPath.isEmpty()) {
+            QFile f(iconPath);
+            if (f.open(QIODevice::ReadOnly)) {
+                pkg.icon = f.readAll();
+                f.close();
+                qDebug() << "Package icon found!";
+            } else {
+                qWarning() << "Could not open icon file.";
+                result = false;
+            }
+        }
+    }
+
+    prop = qmlItem->property("iconLight");
+    if (prop.isValid()) {
+        auto iconPath = prop.toString();
+
+        if (!iconPath.isEmpty()) {
+            QFile f(iconPath);
+            if (f.open(QIODevice::ReadOnly)) {
+                pkg.iconLight = f.readAll();
+                f.close();
+                qDebug() << "Package icon found!";
+            } else {
+                qWarning() << "Could not open icon file.";
                 result = false;
             }
         }

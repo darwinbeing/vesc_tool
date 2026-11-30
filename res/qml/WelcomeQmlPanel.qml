@@ -17,8 +17,8 @@
     along with this program.  If not, see <http://www.gnu.org/licenses/>.
     */
 
-import QtQuick 2.7
-import QtQuick.Controls 2.10
+import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts 1.3
 import QtQuick.Controls.Material 2.2
 import QtQuick.Window 2.2
@@ -29,13 +29,36 @@ import "qrc:/mobile"
 
 Item {
     id: container
-    width: 100   
+    width: 100
 
     // Full screen iPhone X workaround:
     property int notchLeft: 0
     property int notchRight: 0
     property int notchBot: 0
     property int notchTop: 0
+
+    // Globals that the mobile components expect from mobile/main.qml
+    property bool mainIsHorizontal: container.width > container.height
+    property bool mainIsTablet: container.width >= 700 && Math.min(Screen.width, Screen.height) >= 600
+    readonly property bool phoneLandscape: mainIsHorizontal && !mainIsTablet
+    readonly property var rideSession: null
+    property real rtVin: 0
+    property string lastDeviceAddr: ""
+    property string lastDeviceName: ""
+    property string lastDeviceIcon: "icons/Connected-96.png"
+    property real lastDeviceTime: 0
+
+    function timeAgo(time) {
+        return ""
+    }
+
+    function displayPath(path) {
+        return path
+    }
+
+    function showToast(text, detail) {
+        VescIf.emitStatusMessage(text + ": " + detail, true)
+    }
 
     function setupMotors() {
         if (!VescIf.isPortConnected()) {
@@ -151,25 +174,30 @@ Item {
 
         TabBar {
             id: tabBar
-            currentIndex: swipeView.currentIndex
             Layout.fillWidth: true
             implicitWidth: 0
             clip: true
 
+            onCurrentIndexChanged: {
+                if (swipeView.currentIndex !== currentIndex) {
+                    swipeView.setCurrentIndex(currentIndex)
+                }
+            }
+
             background: Rectangle {
                 opacity: 1
-                color: {color = Utility.getAppHexColor("lightBackground")}
+                color: Utility.getAppHexColor("lightBackground")
             }
 
             property int buttonWidth: Math.max(120,
                                                tabBar.width /
                                                (rep.model.length +
                                                 (uiHwPage.visible ? 1 : 0) +
-                                               (uiAppPage.visible ? 1 : 0)))
+                                                (uiAppPage.visible ? 1 : 0)))
 
             Repeater {
                 id: rep
-                model: ["RT Data", "Profiles"]
+                model: ["RT Data", "Profiles", "LogView"]
 
                 TabButton {
                     text: modelData
@@ -218,20 +246,37 @@ Item {
 
         SwipeView {
             id: swipeView
-            currentIndex: tabBar.currentIndex
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
+
+            Component.onCompleted: {
+                contentItem.highlightMoveDuration = 200
+                swipeThroughScrollViews(swipeView)
+                wheelPager.attach(swipeView)
+            }
+
+            onCurrentIndexChanged: {
+                if (tabBar.currentIndex !== currentIndex) {
+                    tabBar.setCurrentIndex(currentIndex)
+                }
+            }
 
             Page {
                 PageIndicator {
                     count: rtSwipeView.count
                     currentIndex: rtSwipeView.currentIndex
+                    interactive: true
+                    onCurrentIndexChanged: {
+                        if (rtSwipeView.currentIndex !== currentIndex) {
+                            rtSwipeView.setCurrentIndex(currentIndex)
+                        }
+                    }
                     anchors.left: parent.left
-                    width:25
+                    anchors.leftMargin: 4
                     anchors.verticalCenter: parent.verticalCenter
                     rotation: 90
-                    z:2
+                    z: 2
                 }
 
                 SwipeView {
@@ -241,6 +286,8 @@ Item {
                     currentIndex: 0
                     anchors.fill: parent
                     orientation: Qt.Vertical
+
+                    Component.onCompleted: contentItem.highlightMoveDuration = 200
 
                     Page {
                         RtDataSetup {
@@ -264,6 +311,17 @@ Item {
                     anchors.leftMargin: 10
                     anchors.rightMargin: 10
                     dialogParent: container
+                }
+            }
+
+            Page {
+                id: logViewPage
+                // Loaded on the first visit, as the map takes a while. By url, so that the
+                // rest of the panel does not wait for the map modules or depend on them.
+                Loader {
+                    anchors.fill: parent
+                    active: logViewPage.SwipeView.isCurrentItem || status != Loader.Null
+                    source: "qrc:/mobile/LogAnalysis.qml"
                 }
             }
         }
@@ -299,6 +357,12 @@ Item {
         anchors.fill: parent
         color: "black"
 
+        // The pages under it do not swipe while it is open
+        MouseArea {
+            anchors.fill: parent
+            enabled: connScreen.opened
+        }
+
         ConnectScreen {
             id: connScreen
             x: 0
@@ -323,6 +387,22 @@ Item {
         function onPortConnectedChanged() {
             connScreen.opened = VescIf.isPortConnected() ? false : true
             connectButton.visible = !VescIf.isPortConnected()
+        }
+    }
+
+    WheelPager {
+        id: wheelPager
+    }
+
+    // A ScrollView takes a mouse drag that starts on one of its controls and then does not move, as it only
+    // scrolls with the wheel and scroll bars on the desktop, so the pages would not swipe. Touch is not affected.
+    function swipeThroughScrollViews(item) {
+        if (item instanceof ScrollView) {
+            item.contentItem.acceptedButtons = Qt.NoButton
+        }
+
+        for (var i = 0; i < item.children.length; i++) {
+            swipeThroughScrollViews(item.children[i])
         }
     }
 
@@ -352,6 +432,8 @@ Item {
             }
 
             hwUiObj = Qt.createQmlObject(VescIf.qmlHw(), uiHw, "HwUi")
+            swipeThroughScrollViews(hwUiObj)
+            wheelPager.attach(hwUiObj)
 
             uiHwButton.text = "HwUi"
             if (hwUiObj.tabTitle) {
@@ -378,6 +460,8 @@ Item {
             }
 
             appUiObj = Qt.createQmlObject(VescIf.qmlApp(), uiApp, "AppUi")
+            swipeThroughScrollViews(appUiObj)
+            wheelPager.attach(appUiObj)
 
             uiAppButton.text = "AppUi"
             if (appUiObj.tabTitle) {
@@ -405,7 +489,8 @@ Item {
         }
 
         function onQmlLoadDone() {
-            if (VescIf.askQmlLoad()) {
+            // The QML on the Virtual ESC is from VESC Tool or uploaded by the user
+            if (VescIf.askQmlLoad() && !VescIf.isVirtualConnected()) {
                 qmlLoadDialog.open()
             } else {
                 updateHwAppUi()
@@ -489,6 +574,7 @@ Item {
 
         onAccepted: {
             VescIf.setAskQmlLoad(!qmlDoNotAskAgainBox.checked)
+            VescIf.storeSettings()
             updateHwAppUi()
         }
 
