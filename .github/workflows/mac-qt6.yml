@@ -30,19 +30,20 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Intel and Apple Silicon are each built natively on their own runner
-          # (Qt's clang_64 package is universal). The universal DMG is built on
-          # Apple Silicon with both architectures.
+          # All built on the Intel runner: Apple Silicon runners (macos-15,
+          # macos-latest) were rarely available. arm64 is cross-compiled (Qt's
+          # clang_64 package is universal, SDL3 is built for the target archs);
+          # the lipo check verifies each app's architectures.
           - arch_name: x86_64
             runner: macos-26-intel
             osx_arch: x86_64
             suffix: mac-x86_64-Qt6
           - arch_name: arm64
-            runner: macos-latest
+            runner: macos-26-intel
             osx_arch: arm64
             suffix: mac-arm64-Qt6
           - arch_name: universal
-            runner: macos-latest
+            runner: macos-26-intel
             osx_arch: "x86_64;arm64"
             suffix: mac-universal-Qt6
     name: build (${{ matrix.arch_name }})

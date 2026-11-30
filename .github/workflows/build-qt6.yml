@@ -161,14 +161,16 @@ jobs:
         run: cmake --build build --parallel 2
 
   macos:
-    # Native builds for both Mac architectures: Apple Silicon on macos-latest,
-    # Intel on macos-26-intel. Qt's clang_64 package is universal.
+    # Both Mac architectures, built on the Intel runner: Apple Silicon runners
+    # (macos-15, macos-latest) were rarely available. arm64 is cross-compiled
+    # (Qt's clang_64 package is universal, SDL3 is built for the target arch);
+    # the lipo check verifies each app's architecture.
     strategy:
       fail-fast: false
       matrix:
         include:
           - arch: arm64
-            runner: macos-latest
+            runner: macos-26-intel
           - arch: x86_64
             runner: macos-26-intel
     name: macos (${{ matrix.arch }})
