@@ -20,13 +20,13 @@ on:
         default: true
         type: boolean
       mac_runner:
-        description: "macOS/iOS runner: macos-26-intel = all on Intel; macos-latest = all on Apple Silicon; native = x86_64 on Intel, arm64/universal/iOS on Apple Silicon"
+        description: "macOS/iOS runner: macos-26 = all on Apple Silicon; macos-26-intel = all on Intel (when Apple Silicon runners are unavailable); native = x86_64 on Intel, arm64/universal/iOS on Apple Silicon"
         required: true
-        default: "macos-26-intel"
+        default: "macos-26"
         type: choice
         options:
+          - macos-26
           - macos-26-intel
-          - macos-latest
           - native
 
 permissions:
@@ -34,11 +34,12 @@ permissions:
 
 jobs:
   build:
-    # Runner chosen with the mac_runner input (default macos-26-intel: Apple
-    # Silicon runners were often unavailable). Builds for the other architecture
-    # are cross-compiled (Qt's clang_64 package is universal, SDL3 is built for
-    # the target archs); the lipo and minimum-macOS checks verify each app.
-    runs-on: ${{ inputs.mac_runner == 'native' && matrix.native_runner || inputs.mac_runner || 'macos-26-intel' }}
+    # Runner chosen with the mac_runner input (default macos-26, Apple Silicon;
+    # macos-26-intel when Apple Silicon runners are unavailable). Builds for the
+    # other architecture are cross-compiled (Qt's clang_64 package is universal,
+    # SDL3 is built for the target archs); the lipo and minimum-macOS checks
+    # verify each app.
+    runs-on: ${{ inputs.mac_runner == 'native' && matrix.native_runner || inputs.mac_runner || 'macos-26' }}
     strategy:
       fail-fast: false
       matrix:
@@ -49,11 +50,11 @@ jobs:
             osx_arch: x86_64
             suffix: mac-x86_64-Qt6
           - arch_name: arm64
-            native_runner: macos-latest
+            native_runner: macos-26
             osx_arch: arm64
             suffix: mac-arm64-Qt6
           - arch_name: universal
-            native_runner: macos-latest
+            native_runner: macos-26
             osx_arch: "x86_64;arm64"
             suffix: mac-universal-Qt6
     name: build (${{ matrix.arch_name }})
