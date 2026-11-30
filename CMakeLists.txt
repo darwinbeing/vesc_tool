@@ -402,6 +402,10 @@ if(APPLE AND NOT IOS)
         MACOSX_PACKAGE_LOCATION "Resources")
     target_sources(vesc_tool PRIVATE ${app_icon})
 
+    # macos/Info.plist (shared with upstream's qmake build) sets
+    # LSMinimumSystemVersion to ${MACOSX_DEPLOYMENT_TARGET}, which qmake fills
+    # in; give the CMake build the same value.
+    set(MACOSX_DEPLOYMENT_TARGET "${CMAKE_OSX_DEPLOYMENT_TARGET}")
     set_target_properties(vesc_tool PROPERTIES
         MACOSX_BUNDLE ON
         OUTPUT_NAME "VESC Tool"
