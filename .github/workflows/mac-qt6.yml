@@ -173,7 +173,21 @@ jobs:
           if [ -n "$OLD_REF" ]; then
             install_name_tool -change "$OLD_REF" "@executable_path/../Frameworks/$SDL3_BASE" "$BIN"
           fi
-          "$QT_ROOT_DIR/bin/macdeployqt" "$APP" -qmldir=mobile
+          # macdeployqt copies all of qml/QtQuick, LocalStorage included, which
+          # pulls in QtSql and every SQL driver. The Mimer, ODBC and PostgreSQL
+          # drivers need client libraries that are neither on the runner nor on
+          # users' Macs: macdeployqt only prints "ERROR: no file at ..." (exit 0)
+          # and ships plugins that cannot load. VESC Tool uses no database;
+          # upstream's own Qt builds have no SQL drivers either. Keep SQLite,
+          # which is self-contained, for LocalStorage in device/package QML.
+          rm -f "$QT_ROOT_DIR"/plugins/sqldrivers/libqsql{mimer,odbc,psql}.dylib
+          set -o pipefail
+          "$QT_ROOT_DIR/bin/macdeployqt" "$APP" -qmldir=mobile 2>&1 | tee macdeployqt.log
+          # Any remaining "no file at" means a plugin with a missing dependency.
+          if grep -q "ERROR" macdeployqt.log; then
+            echo "::error::macdeployqt reported errors (see above)"
+            exit 1
+          fi
           # Drag-to-install layout: app + /Applications symlink.
           STAGE=dmgroot
           rm -rf "$STAGE"; mkdir -p "$STAGE"
