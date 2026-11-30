@@ -382,8 +382,8 @@ target_link_libraries(vesc_tool PRIVATE
 )
 
 # --- Resources ---
-option(VT_EXCLUDE_FW "Exclude built-in firmwares" ON)
-
+# Firmware is not built in: like upstream 8.00 the app downloads the firmware
+# archives at run time (res_fw*.rcc from the VESC firmware archive).
 target_sources(vesc_tool PRIVATE
     res.qrc
     res_custom_module.qrc
@@ -394,10 +394,6 @@ target_sources(vesc_tool PRIVATE
     res_fw_bms.qrc
     res_neutral.qrc
 )
-
-if(NOT VT_EXCLUDE_FW)
-    target_sources(vesc_tool PRIVATE res/firmwares/res_fw.qrc)
-endif()
 
 # --- macOS app bundle configuration ---
 if(APPLE AND NOT IOS)
