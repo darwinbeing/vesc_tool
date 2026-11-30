@@ -1,41 +1,8 @@
-diff --git a/android/build.gradle b/android/build.gradle
-index d35d2a9..b1cc61e 100644
---- a/android/build.gradle
-+++ b/android/build.gradle
-@@ -5,7 +5,7 @@ buildscript {
-     }
- 
-     dependencies {
--        classpath 'com.android.tools.build:gradle:3.2.0'
-+        classpath 'com.android.tools.build:gradle:7.2.2'
-     }
- }
- 
-@@ -17,7 +17,7 @@ repositories {
- apply plugin: 'com.android.application'
- 
- dependencies {
--    compile fileTree(dir: 'libs', include: ['*.jar', '*.aar'])
-+    implementation fileTree(dir: 'libs', include: ['*.jar', '*.aar'])
- }
- 
- android {
-diff --git a/android/gradle/wrapper/gradle-wrapper.properties b/android/gradle/wrapper/gradle-wrapper.properties
-index bf3de21..92f06b5 100644
---- a/android/gradle/wrapper/gradle-wrapper.properties
-+++ b/android/gradle/wrapper/gradle-wrapper.properties
-@@ -1,5 +1,5 @@
- distributionBase=GRADLE_USER_HOME
- distributionPath=wrapper/dists
--distributionUrl=https\://services.gradle.org/distributions/gradle-4.6-bin.zip
-+distributionUrl=https\://services.gradle.org/distributions/gradle-7.4.2-all.zip
- zipStoreBase=GRADLE_USER_HOME
- zipStorePath=wrapper/dists
 diff --git a/esp32/esp_loader.h b/esp32/esp_loader.h
-index 0dcdabb..39595df 100644
+index 75346299..0ad98eba 100644
 --- a/esp32/esp_loader.h
 +++ b/esp32/esp_loader.h
-@@ -116,10 +116,7 @@ typedef struct {
+@@ -120,10 +120,7 @@ typedef struct {
                                 100 millisecond delay is inserted after each try. */
  } esp_loader_connect_args_t;
  
@@ -48,10 +15,10 @@ index 0dcdabb..39595df 100644
  /**
    * @brief Connects to the target
 diff --git a/esp32/protocol.h b/esp32/protocol.h
-index 823f909..d5b6698 100644
+index a061b22f..79967a81 100644
 --- a/esp32/protocol.h
 +++ b/esp32/protocol.h
-@@ -54,7 +54,9 @@ extern "C" {
+@@ -56,7 +56,9 @@ extern "C" {
  #define MAX_RESP_DATA_SIZE 64
  #define READ_FLASH_ROM_DATA_SIZE 64
  
@@ -62,7 +29,7 @@ index 823f909..d5b6698 100644
  {
      FLASH_BEGIN = 0x02,
      FLASH_DATA = 0x03,
-@@ -79,7 +81,7 @@ typedef enum __attribute__((packed))
+@@ -81,7 +83,7 @@ typedef enum __attribute__((packed))
      READ_FLASH_STUB = 0xd2,
  } command_t;
  
@@ -71,7 +38,7 @@ index 823f909..d5b6698 100644
  {
      RESPONSE_OK     = 0x00,
      INVALID_COMMAND = 0x05, // parameters or length field is invalid
-@@ -103,7 +105,7 @@ typedef enum __attribute__((packed))
+@@ -105,7 +107,7 @@ typedef enum __attribute__((packed))
      STUB_CMD_NOT_IMPLEMENTED = 0xFF,
  } error_code_t;
  
@@ -80,7 +47,7 @@ index 823f909..d5b6698 100644
  {
      uint8_t direction;
      uint8_t command;    // One of command_t
-@@ -111,7 +113,7 @@ typedef struct __attribute__((packed))
+@@ -113,7 +115,7 @@ typedef struct __attribute__((packed))
      uint32_t checksum;
  } command_common_t;
  
@@ -89,7 +56,7 @@ index 823f909..d5b6698 100644
  {
      command_common_t common;
      uint32_t erase_size;
-@@ -121,7 +123,7 @@ typedef struct __attribute__((packed))
+@@ -123,7 +125,7 @@ typedef struct __attribute__((packed))
      uint32_t encrypted;
  } flash_begin_command_t;
  
@@ -98,7 +65,7 @@ index 823f909..d5b6698 100644
  {
      command_common_t common;
      uint32_t data_size;
-@@ -130,20 +132,20 @@ typedef struct __attribute__((packed))
+@@ -132,20 +134,20 @@ typedef struct __attribute__((packed))
      uint32_t zero_1;
  } data_command_t;
  
@@ -122,7 +89,7 @@ index 823f909..d5b6698 100644
  {
      command_common_t common;
      uint32_t address;
-@@ -152,19 +154,19 @@ typedef struct __attribute__((packed))
+@@ -154,19 +156,19 @@ typedef struct __attribute__((packed))
      uint32_t max_inflight_packets;
  } flash_read_stub_cmd;
  
@@ -145,7 +112,7 @@ index 823f909..d5b6698 100644
  {
      command_common_t common;
      uint32_t total_size;
-@@ -173,20 +175,20 @@ typedef struct __attribute__((packed))
+@@ -175,20 +177,20 @@ typedef struct __attribute__((packed))
      uint32_t offset;
  } mem_begin_command_t;
  
@@ -169,7 +136,7 @@ index 823f909..d5b6698 100644
  {
      command_common_t common;
      uint32_t address;
-@@ -195,27 +197,27 @@ typedef struct __attribute__((packed))
+@@ -197,27 +199,27 @@ typedef struct __attribute__((packed))
      uint32_t delay_us;
  } write_reg_command_t;
  
@@ -201,7 +168,7 @@ index 823f909..d5b6698 100644
  {
      command_common_t common;
      uint32_t address;
-@@ -224,12 +226,12 @@ typedef struct __attribute__((packed))
+@@ -226,12 +228,12 @@ typedef struct __attribute__((packed))
      uint32_t reserved_1;
  } spi_flash_md5_command_t;
  
@@ -216,7 +183,7 @@ index 823f909..d5b6698 100644
  {
      uint8_t direction;
      uint8_t command;    // One of command_t
-@@ -237,13 +239,13 @@ typedef struct __attribute__((packed))
+@@ -239,13 +241,13 @@ typedef struct __attribute__((packed))
      uint32_t value;
  } common_response_t;
  
@@ -232,7 +199,7 @@ index 823f909..d5b6698 100644
  {
      command_common_t common;
      uint32_t id;
-@@ -266,7 +268,7 @@ typedef struct __attribute__((packed))
+@@ -268,7 +270,7 @@ typedef struct __attribute__((packed))
  #define GET_SECURITY_INFO_DIS_DOWNLOAD_DCACHE (1 << 9)
  #define GET_SECURITY_INFO_DIS_DOWNLOAD_ICACHE (1 << 10)
  
@@ -241,7 +208,7 @@ index 823f909..d5b6698 100644
  {
      uint32_t flags;
      uint8_t flash_crypt_cnt;
-@@ -331,6 +333,8 @@ esp_loader_error_t loader_change_baudrate_cmd(uint32_t new_baudrate, uint32_t ol
+@@ -333,6 +335,8 @@ esp_loader_error_t loader_change_baudrate_cmd(uint32_t new_baudrate, uint32_t ol
  
  #endif /* SERIAL_FLASHER_INTERFACE_SDIO */
  
@@ -251,7 +218,7 @@ index 823f909..d5b6698 100644
  }
  #endif
 diff --git a/esp32/protocol_serial.c b/esp32/protocol_serial.c
-index 6590d28..aebe8b9 100644
+index 6590d28e..aebe8b95 100644
 --- a/esp32/protocol_serial.c
 +++ b/esp32/protocol_serial.c
 @@ -570,7 +570,9 @@ esp_loader_error_t loader_get_security_info_cmd(get_security_info_response_data_
@@ -265,7 +232,7 @@ index 6590d28..aebe8b9 100644
  }
 +#endif
 diff --git a/esp32/serial_comm_prv.h b/esp32/serial_comm_prv.h
-index 4d21fcd..603db59 100644
+index 4d21fcdf..603db594 100644
 --- a/esp32/serial_comm_prv.h
 +++ b/esp32/serial_comm_prv.h
 @@ -30,7 +30,8 @@ extern "C" {
@@ -427,7 +394,7 @@ index 4d21fcd..603db59 100644
  #ifdef __cplusplus
  }
 diff --git a/ios/src/setIosParameters.h b/ios/src/setIosParameters.h
-index ba077f5..4b83dea 100644
+index ba077f5b..4b83deaf 100644
 --- a/ios/src/setIosParameters.h
 +++ b/ios/src/setIosParameters.h
 @@ -1,10 +1,8 @@
@@ -444,10 +411,10 @@ index ba077f5..4b83dea 100644
    SetIosParams();
    void NoSleep();
 diff --git a/mainwindow.cpp b/mainwindow.cpp
-index 6a9f762..1344b18 100755
+index 5783c3df..6e310e70 100755
 --- a/mainwindow.cpp
 +++ b/mainwindow.cpp
-@@ -1294,6 +1294,9 @@ void MainWindow::on_actionLaunchMobileTool_triggered()
+@@ -1354,6 +1354,9 @@ void MainWindow::on_actionLaunchMobileTool_triggered()
      qApp->quit();
      QProcess::startDetached(program, params);
  }
@@ -458,10 +425,10 @@ index 6a9f762..1344b18 100755
  
  void MainWindow::on_actionAbout_triggered()
 diff --git a/mainwindow.h b/mainwindow.h
-index efd3c8e..782add8 100644
+index 3a77f11c..434d8823 100644
 --- a/mainwindow.h
 +++ b/mainwindow.h
-@@ -117,10 +117,8 @@ private slots:
+@@ -118,10 +118,8 @@ private slots:
      void on_actionSaveAppconfXml_triggered();
      void on_actionLoadAppconfXml_triggered();
      void on_actionExit_triggered();
@@ -472,17 +439,8 @@ index efd3c8e..782add8 100644
      void on_actionAbout_triggered();
      void on_actionLibrariesUsed_triggered();
      void on_dutyButton_clicked();
-@@ -162,7 +160,7 @@ private slots:
-     void on_actionRestoreConfigurationsCAN_triggered();
-     void on_scanCanButton_clicked();
-     void on_canList_currentRowChanged(int currentRow);
--    void on_actionGamepadControl_triggered(bool checked);   
-+    void on_actionGamepadControl_triggered(bool checked);
-     void on_actionPreferences_triggered();
-     void on_actionRestartLispBM_triggered();
-     void on_actionRemoveDownloadedConfigs_triggered();
 diff --git a/pages/pagecananalyzer.h b/pages/pagecananalyzer.h
-index be5d9a5..75d2001 100644
+index be5d9a58..75d2001d 100644
 --- a/pages/pagecananalyzer.h
 +++ b/pages/pagecananalyzer.h
 @@ -21,6 +21,7 @@
@@ -494,33 +452,22 @@ index be5d9a5..75d2001 100644
  #include "widgets/paramtable.h"
  
 diff --git a/vesc_tool.pro b/vesc_tool.pro
-index 117200f..887c3e4 100644
+index d374bbe2..830a3113 100644
 --- a/vesc_tool.pro
 +++ b/vesc_tool.pro
-@@ -81,10 +81,11 @@ DEFINES += HAS_BLUETOOTH
+@@ -78,9 +78,10 @@ ios: {
  
  !ios: {
      QT      += printsupport
-+    DEFINES += HAS_SERIALPORT
- !android: {
+-!android: {
      # Serial port available
--    DEFINES += HAS_SERIALPORT
-     DEFINES += HAS_GAMEPAD
+     DEFINES += HAS_SERIALPORT
++!android: {
 +    DEFINES += HAS_CANBUS
  }
  }
  
-@@ -181,9 +182,6 @@ release_win {
- }
- 
- release_lin {
--    # http://micro.nicholaswilson.me.uk/post/31855915892/rules-of-static-linking-libstdc-libc-libgcc
--    # http://insanecoding.blogspot.se/2012/07/creating-portable-linux-binaries.html
--    QMAKE_LFLAGS += -static-libstdc++ -static-libgcc
-     DESTDIR = build/lin
-     OBJECTS_DIR = build/lin/obj
-     MOC_DIR = build/lin/obj
-@@ -336,7 +334,7 @@ DISTFILES += \
+@@ -325,7 +326,7 @@ DISTFILES += \
  ANDROID_PACKAGE_SOURCE_DIR = $$PWD/android
  
  macx-clang:contains(QMAKE_HOST.arch, arm.*): {
@@ -529,7 +476,7 @@ index 117200f..887c3e4 100644
  }
  
  macx {
-@@ -347,7 +345,7 @@ macx {
+@@ -336,7 +337,7 @@ macx {
      QMAKE_CXXFLAGS_RELEASE = $$QMAKE_CXXFLAGS_RELEASE_WITH_DEBUGINFO
      QMAKE_OBJECTIVE_CFLAGS_RELEASE = $$QMAKE_OBJECTIVE_CFLAGS_RELEASE_WITH_DEBUGINFO
      QMAKE_LFLAGS_RELEASE = $$QMAKE_LFLAGS_RELEASE_WITH_DEBUGINFO
@@ -539,7 +486,7 @@ index 117200f..887c3e4 100644
  
  ios {
 diff --git a/widgets/mtextedit.cpp b/widgets/mtextedit.cpp
-index b30be1d..b921b00 100644
+index b30be1da..b921b00f 100644
 --- a/widgets/mtextedit.cpp
 +++ b/widgets/mtextedit.cpp
 @@ -22,7 +22,7 @@
