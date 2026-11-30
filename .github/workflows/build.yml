@@ -1,10 +1,17 @@
 name: Build
 
+# Manual only: a full build of all six platforms takes ~40 minutes and the
+# Apple Silicon runners are often unavailable, so it does not run on every
+# push. Start it from the Actions tab or with
+#   gh workflow run build.yml --ref <branch>
+# The release workflows on the ci branch build every platform anyway.
 on:
-  push:
-    branches: [qt6-port, master]
-  pull_request:
   workflow_dispatch:
+
+# A new manual run of the same branch replaces one still in progress.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   linux:
