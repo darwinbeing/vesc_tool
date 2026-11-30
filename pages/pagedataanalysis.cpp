@@ -19,7 +19,6 @@
 
 #include "pagedataanalysis.h"
 #include "ui_pagedataanalysis.h"
-#include <QRegularExpression>
 #include "utility.h"
 
 PageDataAnalysis::PageDataAnalysis(QWidget *parent) :

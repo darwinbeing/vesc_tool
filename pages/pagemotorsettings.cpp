@@ -19,7 +19,6 @@
 
 #include "pagemotorsettings.h"
 #include "ui_pagemotorsettings.h"
-#include <QRegularExpression>
 #include "setupwizardmotor.h"
 #include "utility.h"
 

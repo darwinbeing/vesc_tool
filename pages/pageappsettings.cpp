@@ -19,7 +19,6 @@
 
 #include "pageappsettings.h"
 #include "ui_pageappsettings.h"
-#include <QRegularExpression>
 #include "setupwizardapp.h"
 #include "utility.h"
 

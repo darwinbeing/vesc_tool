@@ -20,6 +20,17 @@ set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTORCC ON)
 set(CMAKE_INCLUDE_CURRENT_DIR ON)
 
+# Windows needs clang-cl: upstream builds Windows with clang, and the C code
+# (LispBM, esp32 flasher) uses GNU extensions such as __attribute__((packed))
+# that cl.exe cannot compile.
+if(CMAKE_C_COMPILER_ID STREQUAL "MSVC")
+    message(FATAL_ERROR
+        "cl.exe cannot compile VESC Tool's C code. Configure with clang-cl, "
+        "e.g. cmake --preset windows-release, or -DCMAKE_C_COMPILER=clang-cl "
+        "-DCMAKE_CXX_COMPILER=clang-cl (Visual Studio component \"C++ Clang "
+        "tools for Windows\", or LLVM).")
+endif()
+
 # This build otherwise follows upstream's vesc_tool.pro. Deliberate
 # differences, kept on purpose:
 #   - CAN bus (HAS_CANBUS, Qt SerialBus) on all platforms. Upstream leaves it
@@ -192,16 +203,6 @@ else()
 endif()
 option(VT_ENABLE_LISPBM "Run LispBM on the devices of the Virtual ESC" ${VT_LISPBM_DEFAULT})
 if(VT_ENABLE_LISPBM)
-    # LispBM uses GNU C extensions (__attribute__((cold, noinline)), ...) that
-    # cl.exe cannot compile. Fail here rather than ship without it; upstream
-    # builds Windows with clang, which is what clang-cl provides for CMake.
-    if(CMAKE_C_COMPILER_ID STREQUAL "MSVC")
-        message(FATAL_ERROR
-            "LispBM cannot be compiled with cl.exe. Configure with clang-cl "
-            "(-DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl, "
-            "from the VS \"C++ Clang tools for Windows\" component or LLVM), "
-            "or disable the Virtual ESC Lisp runtime with -DVT_ENABLE_LISPBM=OFF.")
-    endif()
     target_compile_definitions(vesc_tool PRIVATE HAS_LISPBM)
     set(VT_LBM ${CMAKE_CURRENT_SOURCE_DIR}/lispBM/lispBM)
     target_sources(vesc_tool PRIVATE

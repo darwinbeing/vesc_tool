@@ -23,7 +23,6 @@
 
 #include "mrichtextedit.h"
 #include "utility.h"
-#include <QRegularExpression>
 #include <QApplication>
 #include <QClipboard>
 #include <QMimeData>

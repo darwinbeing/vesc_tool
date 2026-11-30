@@ -61,7 +61,6 @@
 #ifdef Q_OS_ANDROID
 #include <QJniObject>
 #include <QJniEnvironment>
-#include <QCoreApplication>
 #endif
 
 class VescInterface : public QObject

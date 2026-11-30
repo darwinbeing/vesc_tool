@@ -19,14 +19,12 @@
 #include <stddef.h>
 #include <assert.h>
 
-PACKED_STRUCT_BEGIN
-typedef struct PACKED
+typedef struct __attribute__((packed))
 {
     uint8_t cmd;
     uint8_t addr;
     uint8_t dummy;
 } transaction_preamble_t;
-PACKED_STRUCT_END
 
 typedef enum {
     TRANS_CMD_WRBUF = 0x01,
