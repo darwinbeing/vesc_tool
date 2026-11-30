@@ -183,6 +183,13 @@ endif()
 # on iOS (matches vesc_tool.pro: ios: CONFIG += no_lispbm).
 if(IOS)
     set(VT_LISPBM_DEFAULT OFF)
+elseif(CMAKE_C_COMPILER_ID STREQUAL "MSVC")
+    # LispBM uses GNU C extensions (__attribute__((cold, noinline)), ...) that
+    # cl.exe cannot compile; upstream builds Windows with clang. Configure with
+    # -DCMAKE_C_COMPILER=clang-cl to keep it; the C++ code can stay on cl.
+    set(VT_LISPBM_DEFAULT OFF)
+    message(STATUS "LispBM (Virtual ESC Lisp) is off: cl.exe cannot compile it, "
+                   "use -DCMAKE_C_COMPILER=clang-cl to enable it")
 else()
     set(VT_LISPBM_DEFAULT ON)
 endif()
