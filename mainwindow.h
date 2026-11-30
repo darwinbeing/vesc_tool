@@ -163,7 +163,6 @@ private slots:
     void on_actionRestoreConfigurationsCAN_triggered();
     void on_scanCanButton_clicked();
     void on_canList_currentRowChanged(int currentRow);
-    void on_actionGamepadControl_triggered(bool checked);   
     void on_actionPreferences_triggered();
     void on_actionRestartLispBM_triggered();
     void on_actionRemoveDownloadedConfigs_triggered();
@@ -182,6 +181,11 @@ private:
     bool mKeyRight;
     bool mMcConfRead;
     bool mAppConfRead;
+    // Device the configurations are read from (-1 is the local one, -2 not known yet), if they have been
+    // requested from it and if they could not be read
+    int mConfReadCanId;
+    bool mConfReadRequested;
+    bool mConfReadFailed;
     QMap<QString, int> mPageNameIdList;
     QString mLastParamParserCPath;
     QString mLastMCConfigXMLPath;
@@ -246,6 +250,7 @@ private:
     void saveParamFileDialog(QString conf, bool wrapIfdef);
     void showPage(const QString &name);
     void reloadPages();
+    void updateConfigChanges();
     void checkUdev();
 #ifdef Q_OS_LINUX
     bool waitProcess(QProcess &process, bool block = true, int timeoutMs = 300000);

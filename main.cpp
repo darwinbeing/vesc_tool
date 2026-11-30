@@ -31,13 +31,15 @@
 #include "utility.h"
 #include "heatshrink/heatshrinkif.h"
 #include "minimp3/qminimp3.h"
+#include "virtualvesc.h"
 
 #include <QApplication>
 #include <QStyleFactory>
+#include <QStyleHints>
 #include <QSettings>
-#include <QDesktopWidget>
 #include <QFontDatabase>
 #include <QPixmapCache>
+#include <QQuickWindow>
 
 #include "tcphub.h"
 
@@ -47,6 +49,10 @@
 
 #ifdef Q_OS_IOS
 #include "ios/src/setIosParameters.h"
+#endif
+
+#ifdef Q_OS_WIN
+#include "wintouchpad.h"
 #endif
 
 #ifdef Q_OS_LINUX
@@ -152,7 +158,7 @@ static void addFonts() {
 
     QFontDatabase::addApplicationFont("://res/fonts/Roboto/Roboto-Regular.ttf");
     QFontDatabase::addApplicationFont("://res/fonts/Roboto/Roboto-Medium.ttf");
-    QFontDatabase::addApplicationFont("://res/fonts/Roboto/Roboto-Bolf.ttf");
+    QFontDatabase::addApplicationFont("://res/fonts/Roboto/Roboto-Bold.ttf");
     QFontDatabase::addApplicationFont("://res/fonts/Roboto/Roboto-BoldItalic.ttf");
     QFontDatabase::addApplicationFont("://res/fonts/Roboto/Roboto-Italic.ttf");
     QFontDatabase::addApplicationFont(":/res/fonts/Roboto/RobotoMono-VariableFont_wght.ttf");
@@ -176,11 +182,11 @@ int main(int argc, char *argv[])
     if (isDark) {
         qputenv("QT_QUICK_CONTROLS_CONF", ":/qtquickcontrols2_dark.conf");
 
-        Utility::setAppQColor("lightestBackground", QColor(80,80,80));
-        Utility::setAppQColor("lightBackground", QColor(72,72,72));
-        Utility::setAppQColor("normalBackground", QColor(48,48,48));
-        Utility::setAppQColor("darkBackground", QColor(39,39,39));
-        Utility::setAppQColor("plotBackground", QColor(39,39,39));
+        Utility::setAppQColor("lightestBackground", QColor(65,65,65));
+        Utility::setAppQColor("lightBackground", QColor(50,50,50));
+        Utility::setAppQColor("normalBackground", QColor(35,35,35));
+        Utility::setAppQColor("darkBackground", QColor(28,27,31));
+        Utility::setAppQColor("plotBackground", QColor(28,27,31));
         Utility::setAppQColor("normalText", QColor(180,180,180));
         Utility::setAppQColor("lightText", QColor(215,215,215));
         Utility::setAppQColor("disabledText", QColor(127,127,127));
@@ -207,6 +213,19 @@ int main(int argc, char *argv[])
         Utility::setAppQColor("vescGreenMedium", QColor(35,104,61));
         Utility::setAppQColor("vescBlue", QColor(0,160,227));
         Utility::setAppQColor("vescBlueDark", QColor(0,106,150));
+        Utility::setAppQColor("cardBackground", QColor(43,42,46));
+        Utility::setAppQColor("raisedBackground", QColor(56,55,59));
+        Utility::setAppQColor("titleText", QColor(242,242,242));
+        Utility::setAppQColor("accentText", QColor(255,138,92));
+        Utility::setAppQColor("positive", QColor(13,177,75));
+        Utility::setAppQColor("positiveText", QColor(91,217,138));
+        Utility::setAppQColor("cellBar", QColor(47,165,98));
+        Utility::setAppQColor("infoText", QColor(92,200,240));
+        Utility::setAppQColor("warning", QColor(224,160,48));
+        Utility::setAppQColor("warningText", QColor(242,181,74));
+        Utility::setAppQColor("danger", QColor(224,72,72));
+        Utility::setAppQColor("dangerText", QColor(255,122,122));
+        Utility::setAppQColor("overlay", QColor(0,0,0,170));
     } else {
         qputenv("QT_QUICK_CONTROLS_CONF", ":/qtquickcontrols2.conf");
 
@@ -215,7 +234,7 @@ int main(int argc, char *argv[])
         Utility::setAppQColor("normalBackground", QColor(240,240,240));
         Utility::setAppQColor("darkBackground", QColor(255,255,255));
         Utility::setAppQColor("plotBackground", QColor(250,250,250));
-        Utility::setAppQColor("normalText", QColor(60,20,60));
+        Utility::setAppQColor("normalText", QColor(97,97,97));
         Utility::setAppQColor("lightText", QColor(33,33,33));
         Utility::setAppQColor("disabledText", QColor(110,110,110));
         Utility::setAppQColor("lightAccent", QColor(0,114,178));
@@ -240,12 +259,23 @@ int main(int argc, char *argv[])
         Utility::setAppQColor("vescGreenMedium", QColor(24,166,77));
         Utility::setAppQColor("vescBlue", QColor(0,160,227));
         Utility::setAppQColor("vescBlueDark", QColor(0,106,150));
+        Utility::setAppQColor("cardBackground", QColor(245,245,245));
+        Utility::setAppQColor("raisedBackground", QColor(228,228,228));
+        Utility::setAppQColor("titleText", QColor(17,17,17));
+        Utility::setAppQColor("accentText", QColor(178,58,10));
+        Utility::setAppQColor("positive", QColor(13,150,65));
+        Utility::setAppQColor("positiveText", QColor(10,125,55));
+        Utility::setAppQColor("cellBar", QColor(60,170,100));
+        Utility::setAppQColor("infoText", QColor(0,105,160));
+        Utility::setAppQColor("warning", QColor(205,135,20));
+        Utility::setAppQColor("warningText", QColor(138,83,0));
+        Utility::setAppQColor("danger", QColor(200,52,52));
+        Utility::setAppQColor("dangerText", QColor(185,35,35));
+        Utility::setAppQColor("overlay", QColor(0,0,0,85));
     }
 
     // DPI settings
     // TODO: http://www.qcustomplot.com/index.php/support/forum/1344
-
-    QCoreApplication::setAttribute(Qt::AA_UseHighDpiPixmaps);
 
 #ifdef HAS_BLUETOOTH
     qmlRegisterType<BleUart>("Vedder.vesc.bleuart", 1, 0, "BleUart");
@@ -264,9 +294,15 @@ int main(int argc, char *argv[])
     qmlRegisterType<TcpHub>("Vedder.vesc.tcphub", 1, 0, "TcpHub");
     qmlRegisterType<CodeLoader>("Vedder.vesc.codeloader", 1, 0, "CodeLoader");
     qmlRegisterType<QMiniMp3>("Vedder.vesc.qminimp3", 1, 0, "QMiniMp3");
+    qmlRegisterType<VirtualDisplay>("Vedder.vesc.virtualdisplay", 1, 0, "VirtualDisplay");
 #ifdef Q_OS_LINUX
     qmlRegisterType<SystemCommandExecutor>("Vedder.vesc.syscmd", 1, 0, "SysCmd");
 #endif
+
+    // QtQuick.Dialogs 1.x is provided by the Qt 5 compatibility shim in res/qml_compat. Without
+    // the module version registered here, every import of it makes the engine retry the type
+    // registration of the Qt 6 QtQuick.Dialogs module, which prints a warning per type.
+    qmlRegisterModule("QtQuick.Dialogs", 1, 3);
 
     qRegisterMetaType<VSerialInfo_t>();
     qRegisterMetaType<MCCONF_TEMP>();
@@ -285,12 +321,8 @@ int main(int argc, char *argv[])
     qRegisterMetaType<MiniMp3Dec>();
 
 #ifdef USE_MOBILE
-#ifndef DEBUG_BUILD
     QCoreApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
-#endif
 #else
-    QCoreApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
-
 #ifdef Q_OS_LINUX
     signal(SIGINT, m_cleanup);
     signal(SIGTERM, m_cleanup);
@@ -1020,9 +1052,13 @@ int main(int argc, char *argv[])
     scale = 1.0;
 #endif
 
-    if (scale > 1.01) {
+    if (scale > 1.01 || scale < 0.99) {
         qputenv("QT_SCALE_FACTOR", QString::number(scale).toLocal8Bit());
     }
+#endif
+
+#if defined(Q_OS_WIN) && QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
 #endif
 
     QCoreApplication *app;
@@ -1101,7 +1137,6 @@ int main(int argc, char *argv[])
         vesc->setBlockFwSwap(true);
         vesc->setIgnoreCustomConfigs(!isCustomConf);
         vesc->setShowFwUpdateAvailable(false);
-        vesc->setIgnoreTestVersion(true);
 
         vesc->fwConfig()->loadParamsXml(Utility::configPath("fw.xml"));
         Utility::configLoadLatest(vesc);
@@ -1595,6 +1630,10 @@ int main(int argc, char *argv[])
         QApplication *a = new QApplication(argc, argv);
         app = a;
 
+#ifdef Q_OS_WIN
+        WinTouchpad::install();
+#endif
+
         addFonts();
 
         // Style
@@ -1604,6 +1643,8 @@ int main(int argc, char *argv[])
                             " border: none;} ");
         QStyle *myStyle = new Style_tweaks("Fusion");
         a->setStyle(myStyle);
+        // Otherwise the standard palette and the window frame follow the system appearance
+        a->styleHints()->setColorScheme(isDark ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
 
         if (isDark) {
             QPalette darkPalette;

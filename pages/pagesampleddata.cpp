@@ -103,6 +103,7 @@ PageSampledData::PageSampledData(QWidget *parent) :
     connect(ui->truncateBox, SIGNAL(toggled(bool)), this, SLOT(replotAll()));
 
     replotAll();
+    updateZoom();
 }
 
 PageSampledData::~PageSampledData()
@@ -791,7 +792,6 @@ void PageSampledData::on_saveDataButton_clicked()
                              QFileInfo(fileName).absolutePath());
 
         QTextStream stream(&file);
-        stream.setCodec("UTF-8");
 
         // Generate Time axis
         QVector<double> timeVec;
