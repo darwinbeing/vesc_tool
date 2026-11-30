@@ -20,9 +20,14 @@ set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTORCC ON)
 set(CMAKE_INCLUDE_CURRENT_DIR ON)
 
-# CAN bus support (Qt SerialBus). All platforms, mirroring vesc_tool.pro.
-# Kept behind an option because adding serialbus broke the serial port on
-# static builds in the old qmake build; disable with -DVT_ENABLE_CANBUS=OFF.
+# This build otherwise follows upstream's vesc_tool.pro. Deliberate
+# differences, kept on purpose:
+#   - CAN bus (HAS_CANBUS, Qt SerialBus) on all platforms. Upstream leaves it
+#     off because adding serialbus broke the serial port on its static builds;
+#     these builds are dynamic. Disable with -DVT_ENABLE_CANBUS=OFF.
+#   - Serial port (HAS_SERIALPORT) on Android too; upstream: desktop only.
+#   - Gamepad control (HAS_GAMEPAD) on desktop through SDL3. Upstream dropped
+#     it with Qt 6, which no longer has QtGamepad.
 option(VT_ENABLE_CANBUS "Enable CAN bus support (Qt SerialBus). May conflict with static builds." ON)
 
 # --- Qt 6 ---
@@ -52,18 +57,18 @@ if(NOT IOS)
     find_package(Qt6 REQUIRED COMPONENTS PrintSupport)
 endif()
 
-# SerialPort: enabled wherever Qt ships the module — desktop and Android.
-# Qt provides no qtserialport for iOS, so it stays off there.
+# SerialPort: wherever Qt ships the module — desktop and Android (upstream:
+# desktop only). Qt provides no qtserialport for iOS.
 if(NOT IOS)
     find_package(Qt6 REQUIRED COMPONENTS SerialPort)
 endif()
 
-# Gamepad support via SDL3 — desktop only (matches original !android !ios).
+# Gamepad support via SDL3 — desktop only, like the Qt 5 QtGamepad version.
 if(NOT ANDROID AND NOT IOS)
     find_package(SDL3 CONFIG REQUIRED)
 endif()
 
-# CAN bus via Qt SerialBus — all platforms (matches original vesc_tool.pro).
+# CAN bus via Qt SerialBus — all platforms (upstream: off, see the top).
 if(VT_ENABLE_CANBUS)
     find_package(Qt6 REQUIRED COMPONENTS SerialBus)
 endif()
@@ -126,7 +131,7 @@ if(NOT IOS)
     target_compile_definitions(vesc_tool PRIVATE HAS_SERIALPORT)
 endif()
 
-# CAN bus support — all platforms (matches original vesc_tool.pro DEFINES).
+# CAN bus support — all platforms (upstream: off, see the top).
 if(VT_ENABLE_CANBUS)
     target_compile_definitions(vesc_tool PRIVATE HAS_CANBUS)
 endif()
