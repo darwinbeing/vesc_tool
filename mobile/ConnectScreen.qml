@@ -44,7 +44,7 @@ Item {
     readonly property int deviceCount: typeCounts.reduce((a, b) => a + b)
 
     onOpenedChanged: {
-        if(opened){
+        if (opened) {
             animationDuration = 500
             y = 0
         } else {
@@ -89,8 +89,10 @@ Item {
         if (y > 1) {
             enableDialog()
         }
-        if(!opened & y == height){
+
+        if (y == height) {
             animationDuration = 0
+            opened = false
         }
     }
 
@@ -648,7 +650,7 @@ Item {
 
         function onStateChanged() {
             if (Qt.platform.os === "ios") {
-                if (Qt.application.state == Qt.ApplicationActive) {
+                if (Qt.application.state === Qt.ApplicationActive) {
                     udpDiscovery.startServerBroadcast(65109)
                 } else {
                     udpDiscovery.stopServer()
@@ -694,11 +696,11 @@ Item {
             var shortAddr = addr
             if(Qt.platform.os == "ios" || Qt.platform.os == "mac") {
                 var ids = addr.split('-')
-                shortAddr = 
+                shortAddr =
                     ids[0].slice(1,3) + '-' +
                     ids[1].slice(0,2) + '-' +
                     ids[2].slice(0,2) + '-' +
-                    ids[3].slice(0,2) + '-' + 
+                    ids[3].slice(0,2) + '-' +
                     ids[4].slice(0,2)
             }
             
@@ -720,7 +722,7 @@ Item {
                 "hubUuid": "",
                 "connectionType": 0,
                 "group": 0
-            }        
+            }
         }
         
         function formatUDPDevice(device){
@@ -738,8 +740,8 @@ Item {
         
         function formatSerialPort(port){
             return {
-                "name": "Serial " + 
-                    (port.isVesc ? "STM32" : port.isEsp ? "ESP32" : "") + 
+                "name": "Serial " +
+                    (port.isVesc ? "STM32" : port.isEsp ? "ESP32" : "") +
                     "\n" + port.systemPath,
                 "setName": "",
                 "preferred": VescIf.getBlePreferred(port.systemPath),
@@ -752,7 +754,7 @@ Item {
         }
         
         function formatTcpHubDevice(tcpHubDevice){
-           return {                         
+           return {
                "name": tcpHubDevice.id + "\n" + tcpHubDevice.server,
                "setName": "",
                "preferred": VescIf.getBlePreferred(tcpHubDevice.uuid()),
@@ -798,7 +800,7 @@ Item {
                     }
                 }
             }
-           
+
             if (pingTcpHub){
                 pingTcpHub = false
                 disableDialog()
@@ -829,18 +831,22 @@ Item {
                                 return a.preferred ? -1 : 1
                              }
                          })
-            
+
             typeCounts = [0, 1, 2, 3].map(t => devices.filter(d => d.connectionType === t).length)
             // The last device has its own row above the list
-            lastFound = devices.find(d => lastDeviceAddr !== "" && d.bleAddr === lastDeviceAddr) || null
-            devices = devices.filter(d => (filterType < 0 || d.connectionType === filterType) && d !== lastFound)
+            if (lastDeviceAddr === VescIf.lastPortAddr() && lastDeviceAddr.length > 2) {
+                lastFound = devices.find(d => lastDeviceAddr !== "" && d.bleAddr === lastDeviceAddr) || null
+                devices = devices.filter(d => (filterType < 0 || d.connectionType === filterType) && d !== lastFound)
+            } else {
+                lastFound = null
+            }
 
-           if (isModelUpdated(devices, bleModel)){
-               bleModel.clear()
-               for (var device of devices){
-                   bleModel.append(device)
-               }
-           }
+            if (isModelUpdated(devices, bleModel)){
+                bleModel.clear()
+                for (var device of devices){
+                    bleModel.append(device)
+                }
+            }
         }
 
         function onBleError(info) {
