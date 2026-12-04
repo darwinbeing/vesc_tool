@@ -543,3 +543,10 @@ add_subdirectory(minimp3)
 
 # All resource files are registered now (vt_add_qrc), compile them.
 vt_compile_resources(vesc_tool)
+
+# Unit tests (tests/), not built by default.
+option(VT_BUILD_TESTS "Build the unit tests (run them with ctest)" OFF)
+if(VT_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()

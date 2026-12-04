@@ -1,6 +1,7 @@
 #include "gamepad.h"
 #include <SDL3/SDL.h>
 #include <cstdlib>
+#include <QtGlobal>
 
 void Gamepad::ensureInit()
 {
@@ -24,6 +25,12 @@ Gamepad::~Gamepad()
     }
 }
 
+// SDL axes span -32768..32767; the getters return -1.0..1.0.
+static double scaledAxis(Sint16 value)
+{
+    return qBound(-1.0, static_cast<double>(value) / 32767.0, 1.0);
+}
+
 double Gamepad::readLogicalAxis(int idx)
 {
     if (!mPad) return 0.0;
@@ -32,13 +39,13 @@ double Gamepad::readLogicalAxis(int idx)
         SDL_Joystick *js = SDL_GetGamepadJoystick(mPad);
         int phys = mAxisOverride.value(idx);
         if (js && phys >= 0 && phys < SDL_GetNumJoystickAxes(js)) {
-            return static_cast<double>(SDL_GetJoystickAxis(js, phys)) / 32767.0;
+            return scaledAxis(SDL_GetJoystickAxis(js, phys));
         }
     }
     static const SDL_GamepadAxis logical[4] = {
         SDL_GAMEPAD_AXIS_LEFTX, SDL_GAMEPAD_AXIS_LEFTY,
         SDL_GAMEPAD_AXIS_RIGHTX, SDL_GAMEPAD_AXIS_RIGHTY };
-    return static_cast<double>(SDL_GetGamepadAxis(mPad, logical[idx])) / 32767.0;
+    return scaledAxis(SDL_GetGamepadAxis(mPad, logical[idx]));
 }
 
 double Gamepad::axisLeftX()  { return readLogicalAxis(0); }
@@ -99,8 +106,14 @@ void Gamepad::setAxisMapString(const QString &s)
     mAxisOverride.clear();
     const QStringList parts = s.split(",", Qt::SkipEmptyParts);
     for (const QString &p : parts) {
+        // "logical:physical"; skip anything else, e.g. a hand-edited setting.
         const QStringList kv = p.split(":");
-        if (kv.size() == 2) mAxisOverride[kv[0].toInt()] = kv[1].toInt();
+        if (kv.size() != 2) continue;
+        bool okLogical = false, okPhysical = false;
+        const int logical = kv[0].toInt(&okLogical);
+        const int physical = kv[1].toInt(&okPhysical);
+        if (okLogical && okPhysical && logical >= 0 && logical < 4 && physical >= 0)
+            mAxisOverride[logical] = physical;
     }
 }
 
