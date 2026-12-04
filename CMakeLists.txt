@@ -24,6 +24,7 @@ set(CMAKE_INCLUDE_CURRENT_DIR ON)
 # Resource files are registered with vt_add_qrc() and compiled by
 # vt_compile_resources() (big resources and qmlcachegen), not by AUTORCC.
 include(cmake/VescToolResources.cmake)
+include(cmake/VescToolAndroidOpenSSL.cmake)
 
 # Windows needs clang-cl: upstream builds Windows with clang, and the C code
 # (LispBM, esp32 flasher) uses GNU extensions such as __attribute__((packed))
@@ -44,6 +45,9 @@ endif()
 #   - Serial port (HAS_SERIALPORT) on Android too; upstream: desktop only.
 #   - Gamepad control (HAS_GAMEPAD) on desktop through SDL3. Upstream dropped
 #     it with Qt 6, which no longer has QtGamepad.
+#   - OpenSSL bundled on Android (cmake/VescToolAndroidOpenSSL.cmake), so the
+#     app has TLS there; upstream ships none, which leaves Android without
+#     HTTPS. Disable with -DVT_ANDROID_OPENSSL=OFF.
 option(VT_ENABLE_CANBUS "Enable CAN bus support (Qt SerialBus). May conflict with static builds." ON)
 
 # --- Qt 6 ---
@@ -319,6 +323,9 @@ if(ANDROID)
         QT_ANDROID_VERSION_CODE ${VT_ANDROID_VERSION}
         QT_ANDROID_TARGET_SDK_VERSION 36
         QT_ANDROID_MIN_SDK_VERSION 28)
+
+    # OpenSSL for the TLS backend (upstream: none, see the top).
+    vt_android_openssl(vesc_tool)
 
     # Ride session bridge to RideService.java (matches vesc_tool.pro android:).
     target_sources(vesc_tool PRIVATE android/ridebridge.cpp)
