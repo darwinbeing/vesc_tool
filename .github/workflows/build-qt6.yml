@@ -57,14 +57,18 @@ jobs:
           SDL3_VER=3.2.10
           curl -fLs -o /tmp/sdl3.tar.gz https://github.com/libsdl-org/SDL/releases/download/release-${SDL3_VER}/SDL3-${SDL3_VER}.tar.gz
           tar -xzf /tmp/sdl3.tar.gz -C /tmp
-          cmake -S /tmp/SDL3-${SDL3_VER} -B /tmp/sdl3-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr/local
+          # Installed into its own prefix instead of /usr/local; no sudo needed.
+          cmake -S /tmp/SDL3-${SDL3_VER} -B /tmp/sdl3-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/sdl3" -DCMAKE_INSTALL_LIBDIR=lib
           cmake --build /tmp/sdl3-build --parallel
-          sudo cmake --install /tmp/sdl3-build
-          sudo ldconfig
+          cmake --install /tmp/sdl3-build
+          echo "SDL3_PREFIX=$RUNNER_TEMP/sdl3" >> "$GITHUB_ENV"
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$SDL3_PREFIX" -DVT_BUILD_TESTS=ON
       - name: Build
         run: cmake --build build --parallel
+      - name: Unit tests
+        run: ctest --test-dir build --output-on-failure
 
   windows:
     runs-on: windows-2022
@@ -112,9 +116,11 @@ jobs:
       - name: Configure
         run: |
           Write-Host "clang-cl: $((Get-Command clang-cl).Source)"
-          cmake --preset windows-release
+          cmake --preset windows-release -DVT_BUILD_TESTS=ON
       - name: Build
         run: cmake --build --preset windows-release
+      - name: Unit tests
+        run: ctest --test-dir build/windows-release --output-on-failure
 
   android:
     runs-on: ubuntu-22.04
@@ -144,12 +150,22 @@ jobs:
           modules: qt5compat qtconnectivity qtserialport qtserialbus qtpositioning qtlocation qt3d qtquick3d qtshadertools qtimageformats qttasktree
       - name: Capture host Qt path
         run: echo "QT_HOST_PATH=$QT_ROOT_DIR" >> "$GITHUB_ENV"
-      - name: Install Qt 6.12.0 (Android arm64)
+      # arm64-v8a + armeabi-v7a in one APK, as android-qt6.yml builds it.
+      # armv7 first so that QT_ROOT_DIR ends up on the arm64 kit.
+      - name: Install Qt 6.12.0 (Android armv7)
         uses: jurplel/install-qt-action@v4
         with:
           version: 6.12.0
           # Qt >= 6.7 publishes Android only under the "all_os" host; with
           # "linux" install-qt-action cannot resolve 6.12.0.
+          host: all_os
+          target: android
+          arch: android_armv7
+          modules: qt5compat qtconnectivity qtserialport qtserialbus qtpositioning qtlocation qt3d qtquick3d qtshadertools qtimageformats qttasktree
+      - name: Install Qt 6.12.0 (Android arm64)
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: 6.12.0
           host: all_os
           target: android
           arch: android_arm64_v8a
@@ -161,13 +177,35 @@ jobs:
           -DQT_HOST_PATH=$QT_HOST_PATH
           -DCMAKE_BUILD_TYPE=Release
           -DANDROID_ABI=arm64-v8a
+          -DQT_ANDROID_ABIS="arm64-v8a;armeabi-v7a"
+          -DQT_ANDROID_SIGN_APK=ON
           -DANDROID_PLATFORM=android-28
           -DANDROID_SDK_ROOT=$ANDROID_SDK_ROOT
           -DANDROID_NDK=$ANDROID_NDK_ROOT
       - name: Build
-        # Resource-heavy qrc_res compilation can OOM with unlimited parallelism
-        # on the 16 GB ubuntu runner — cap to 2 jobs.
-        run: cmake --build build --parallel 2
+        # Signed with upstream's public test key, as android-qt6.yml does.
+        env:
+          QT_ANDROID_KEYSTORE_PATH: ${{ github.workspace }}/vesc_not_play_key.keystore
+          QT_ANDROID_KEYSTORE_ALIAS: vesc_key2
+          QT_ANDROID_KEYSTORE_STORE_PASS: abc123456
+          QT_ANDROID_KEYSTORE_KEY_PASS: abc123456
+        run: cmake --build build --parallel
+      - name: Check APK
+        run: |
+          set -e
+          APK=build/android-build/vesc_tool.apk
+          BT="$ANDROID_SDK_ROOT/build-tools/36.0.0"
+          "$BT/apksigner" verify --print-certs "$APK"
+          badging=$("$BT/aapt2" dump badging "$APK")
+          echo "$badging" | grep -E "^package|sdkVersion|native-code"
+          echo "$badging" | grep -q "versionCode='222'"
+          echo "$badging" | grep -q "native-code: 'arm64-v8a' 'armeabi-v7a'"
+          # OpenSSL for Qt's TLS backend (cmake/VescToolAndroidOpenSSL.cmake).
+          for abi in arm64-v8a armeabi-v7a; do
+            for lib in libssl_3.so libcrypto_3.so; do
+              unzip -l "$APK" "lib/$abi/$lib" >/dev/null || { echo "::error::APK lacks lib/$abi/$lib"; exit 1; }
+            done
+          done
 
   macos:
     # Runner chosen with the mac_runner input (default macos-26, Apple Silicon;
@@ -219,23 +257,42 @@ jobs:
           SDL3_VER=3.2.10
           curl -fLs -o /tmp/sdl3.tar.gz https://github.com/libsdl-org/SDL/releases/download/release-${SDL3_VER}/SDL3-${SDL3_VER}.tar.gz
           tar -xzf /tmp/sdl3.tar.gz -C /tmp
+          # Own prefix, not /usr/local (Homebrew's on Intel runners); no sudo.
           cmake -S /tmp/SDL3-${SDL3_VER} -B /tmp/sdl3-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_INSTALL_PREFIX=/usr/local -DCMAKE_OSX_ARCHITECTURES=${{ matrix.arch }} \
+            -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/sdl3" -DCMAKE_INSTALL_LIBDIR=lib \
+            -DCMAKE_OSX_ARCHITECTURES=${{ matrix.arch }} \
             -DCMAKE_OSX_DEPLOYMENT_TARGET=$VT_MACOS_MIN
           cmake --build /tmp/sdl3-build --parallel
-          sudo cmake --install /tmp/sdl3-build
+          cmake --install /tmp/sdl3-build
+          echo "SDL3_PREFIX=$RUNNER_TEMP/sdl3" >> "$GITHUB_ENV"
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=${{ matrix.arch }}
+        run: >
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_PREFIX_PATH="$SDL3_PREFIX" -DCMAKE_OSX_ARCHITECTURES=${{ matrix.arch }}
+          -DVT_BUILD_TESTS=ON
       - name: Build
         run: cmake --build build --parallel
+      - name: Unit tests
+        # Runs where the runner can execute the built architecture: natively,
+        # or x86_64 on Apple Silicon through Rosetta when it is installed.
+        run: |
+          host=$(uname -m)
+          if [ "$host" = "${{ matrix.arch }}" ] || { [ "${{ matrix.arch }}" = x86_64 ] && arch -x86_64 /usr/bin/true 2>/dev/null; }; then
+            ctest --test-dir build --output-on-failure
+          else
+            echo "::notice::Unit tests skipped: a $host runner cannot run ${{ matrix.arch }} code"
+          fi
       - name: Check architecture and minimum macOS
         run: |
           archs=$(lipo -archs "build/VESC Tool.app/Contents/MacOS/VESC Tool")
           echo "VESC Tool: $archs"
           test "$archs" = "${{ matrix.arch }}"
+          sdl=$(lipo -archs "$SDL3_PREFIX/lib/libSDL3.0.dylib")
+          echo "SDL3: $sdl"
+          test "$sdl" = "${{ matrix.arch }}"
           minos() { otool -l "$1" | awk '/LC_BUILD_VERSION/{f=1} f && /minos/{print $2; exit}'; }
           app_min=$(minos "build/VESC Tool.app/Contents/MacOS/VESC Tool")
-          sdl_min=$(minos "$(ls /usr/local/lib/libSDL3.*.dylib | head -1)")
+          sdl_min=$(minos "$SDL3_PREFIX/lib/libSDL3.0.dylib")
           echo "minimum macOS: app $app_min, SDL3 $sdl_min (expected: $VT_MACOS_MIN)"
           test "$app_min" = "$VT_MACOS_MIN"
           test "$sdl_min" = "$VT_MACOS_MIN"

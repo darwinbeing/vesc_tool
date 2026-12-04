@@ -78,44 +78,67 @@ jobs:
           SDL3_VER=3.2.10
           curl -fLs -o /tmp/sdl3.tar.gz https://github.com/libsdl-org/SDL/releases/download/release-${SDL3_VER}/SDL3-${SDL3_VER}.tar.gz
           tar -xzf /tmp/sdl3.tar.gz -C /tmp
-          cmake -S /tmp/SDL3-${SDL3_VER} -B /tmp/sdl3-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr/local
+          # Installed into its own prefix instead of /usr/local; no sudo needed.
+          SDL3_PREFIX="$RUNNER_TEMP/sdl3"
+          cmake -S /tmp/SDL3-${SDL3_VER} -B /tmp/sdl3-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$SDL3_PREFIX" -DCMAKE_INSTALL_LIBDIR=lib
           cmake --build /tmp/sdl3-build --parallel
-          sudo cmake --install /tmp/sdl3-build
-          sudo ldconfig
+          cmake --install /tmp/sdl3-build
+          test -f "$SDL3_PREFIX/lib/libSDL3.so.0"
+          echo "SDL3_PREFIX=$SDL3_PREFIX" >> "$GITHUB_ENV"
       - name: Configure
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$SDL3_PREFIX"
       - name: Build
         run: cmake --build build --parallel
       - name: Package AppImage
         run: |
-          # Stage files into AppDir
+          set -e
+          # Stage files into AppDir. The CMake build names the executable
+          # vesc_tool_<version> like upstream's vesc_tool.pro.
           mkdir -p AppDir/usr/bin
-          cp "build/vesc_tool_${PACKAGE_VERSION}" AppDir/usr/bin/vesc_tool 2>/dev/null || \
-            cp build/vesc_tool AppDir/usr/bin/vesc_tool
-          # Provide a minimal .desktop file
-          mkdir -p AppDir/usr/share/applications
-          cp .workflow-src/.github/scripts/vesc_tool.desktop AppDir/usr/share/applications/ 2>/dev/null || \
-            printf '[Desktop Entry]\nName=VESC Tool\nExec=vesc_tool\nType=Application\nIcon=vesc_tool\nCategories=Utility;\n' > AppDir/usr/share/applications/vesc_tool.desktop
-          # Copy icon from repo into AppDir (256x256 from the VESC Favicon.iconset)
-          mkdir -p AppDir/usr/share/icons/hicolor/256x256/apps
-          if [ -f "VESC Favicon.iconset/icon_256x256.png" ]; then
-            cp "VESC Favicon.iconset/icon_256x256.png" AppDir/usr/share/icons/hicolor/256x256/apps/vesc_tool.png
-          else
-            # Generate a minimal 1x1 PNG as placeholder so linuxdeploy does not abort
-            printf '\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\x0f\x00\x00\x01\x01\x00\x05\x18\xd8N\x00\x00\x00\x00IEND\xaeB`\x82' \
-              > AppDir/usr/share/icons/hicolor/256x256/apps/vesc_tool.png
-          fi
+          cp "build/vesc_tool_${PACKAGE_VERSION}" AppDir/usr/bin/vesc_tool
+          # Desktop entry and icon as in upstream's build_appimage/ (its
+          # vesc_tool.desktop and original_v.svg), with Exec/Icon in the form
+          # linuxdeploy expects.
+          mkdir -p AppDir/usr/share/applications AppDir/usr/share/icons/hicolor/scalable/apps
+          cat > AppDir/usr/share/applications/vesc_tool.desktop <<'EOF'
+          [Desktop Entry]
+          Version=1.0
+          Name=VESC Tool
+          Comment=VESC Tool is used to configure and develop VESC-based motor controllers and VESC peripherals.
+          Exec=vesc_tool
+          Icon=vesc_tool
+          Terminal=false
+          Type=Application
+          Categories=Utility;Development;
+          EOF
+          cp build_appimage/original_v.svg AppDir/usr/share/icons/hicolor/scalable/apps/vesc_tool.svg
           # Bundle SDL3 explicitly so linuxdeploy picks it up (it is a direct
           # dependency of the binary, but stage it to be safe).
           mkdir -p AppDir/usr/lib
-          cp -L /usr/local/lib/libSDL3.so* AppDir/usr/lib/ 2>/dev/null || true
-          cp -L /usr/local/lib/x86_64-linux-gnu/libSDL3.so* AppDir/usr/lib/ 2>/dev/null || true
-          # Run linuxdeploy with the Qt plugin
+          cp -L "$SDL3_PREFIX/lib/libSDL3.so.0" AppDir/usr/lib/
+          # Run linuxdeploy with the Qt plugin. The QML lives in the resources,
+          # so the plugin has to be told where the sources are to deploy the
+          # QML modules they import (upstream: linuxdeployqt6.py -qmlscandir).
+          export QML_SOURCES_PATHS="$PWD/mobile:$PWD/res"
           curl -fLs -o linuxdeploy https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
           curl -fLs -o linuxdeploy-plugin-qt https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
           chmod +x linuxdeploy linuxdeploy-plugin-qt
           ./linuxdeploy --appdir AppDir --plugin qt --output appimage
+          # The app cannot start its QML pages without these.
+          for f in qml/QtQuick/qmldir qml/QtQuick/Controls/qmldir qml/QtQuick/Layouts/qmldir \
+                   qml/Qt5Compat/GraphicalEffects/qmldir qml/QtLocation/qmldir \
+                   qml/QtPositioning/qmldir qml/Qt3D/Core/qmldir qml/QtQuick/Scene3D/qmldir \
+                   plugins/platforms/libqxcb.so; do
+            test -e "AppDir/usr/$f" || { echo "::error::AppImage lacks usr/$f"; exit 1; }
+          done
+          # linuxdeploy sets the run path to the AppImage's own lib directory;
+          # nothing may point at a directory of this runner.
+          readelf -d AppDir/usr/bin/vesc_tool | grep -E 'R(UN)?PATH' || true
+          if readelf -d AppDir/usr/bin/vesc_tool | grep -E 'R(UN)?PATH' | grep -q -e "$SDL3_PREFIX" -e "$RUNNER_TEMP"; then
+            echo "::error::vesc_tool still has a run path into $RUNNER_TEMP"; exit 1
+          fi
           mv VESC*AppImage "VESC_Tool-linux-Qt6.AppImage" 2>/dev/null || \
             mv *AppImage "VESC_Tool-linux-Qt6.AppImage"
       - name: Upload Release

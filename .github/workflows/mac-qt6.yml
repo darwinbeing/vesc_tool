@@ -114,36 +114,46 @@ jobs:
         run: brew install ninja
       - name: Install SDL3
         # Build SDL3 for this leg's architecture(s) so it links and bundles.
+        # Installed into its own prefix, not /usr/local, which is Homebrew's on
+        # Intel runners; no sudo needed.
         run: |
           set -e
           SDL3_VER=3.2.10
+          SDL3_PREFIX="$RUNNER_TEMP/sdl3"
           curl -fLs -o /tmp/sdl3.tar.gz https://github.com/libsdl-org/SDL/releases/download/release-${SDL3_VER}/SDL3-${SDL3_VER}.tar.gz
           tar -xzf /tmp/sdl3.tar.gz -C /tmp
           cmake -S /tmp/SDL3-${SDL3_VER} -B /tmp/sdl3-build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_INSTALL_PREFIX=/usr/local \
+            -DCMAKE_INSTALL_PREFIX="$SDL3_PREFIX" \
+            -DCMAKE_INSTALL_LIBDIR=lib \
             -DCMAKE_OSX_ARCHITECTURES="${{ matrix.osx_arch }}" \
             -DCMAKE_OSX_DEPLOYMENT_TARGET=$VT_MACOS_MIN
           cmake --build /tmp/sdl3-build --parallel
-          sudo cmake --install /tmp/sdl3-build
+          cmake --install /tmp/sdl3-build
+          test -f "$SDL3_PREFIX/lib/libSDL3.0.dylib"
+          echo "SDL3_PREFIX=$SDL3_PREFIX" >> "$GITHUB_ENV"
       - name: Configure
         run: |
           cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$SDL3_PREFIX" \
             -DCMAKE_OSX_ARCHITECTURES="${{ matrix.osx_arch }}"
       - name: Build
-        # qrc_res.cpp compilation is memory-heavy and OOMs/swap-thrashes the
-        # macOS runner under unrestricted parallelism — cap to 2 jobs.
-        run: cmake --build build --parallel 2
+        # The resources are compiled as big resources (rcc writes the object
+        # files), so no huge qrc_res.cpp has to fit into memory any more.
+        run: cmake --build build --parallel
       - name: Check architecture and minimum macOS
         run: |
           got=$(lipo -archs "build/VESC Tool.app/Contents/MacOS/VESC Tool" | tr ' ' '\n' | sort | xargs)
           want=$(echo '${{ matrix.osx_arch }}' | tr ';' '\n' | sort | xargs)
           echo "VESC Tool: $got (expected: $want)"
           test "$got" = "$want"
+          sdl=$(lipo -archs "$SDL3_PREFIX/lib/libSDL3.0.dylib" | tr ' ' '\n' | sort | xargs)
+          echo "SDL3: $sdl (expected: $want)"
+          test "$sdl" = "$want"
           minos() { otool -l "$1" | awk '/LC_BUILD_VERSION/{f=1} f && /minos/{print $2; exit}'; }
           app_min=$(minos "build/VESC Tool.app/Contents/MacOS/VESC Tool")
-          sdl_min=$(minos "$(ls /usr/local/lib/libSDL3.*.dylib | head -1)")
+          sdl_min=$(minos "$SDL3_PREFIX/lib/libSDL3.0.dylib")
           echo "minimum macOS: app $app_min, SDL3 $sdl_min (expected: $VT_MACOS_MIN)"
           test "$app_min" = "$VT_MACOS_MIN"
           test "$sdl_min" = "$VT_MACOS_MIN"
@@ -156,14 +166,23 @@ jobs:
           # Bundle the SDL3 dylib and repoint the binary at it BEFORE macdeployqt
           # (macdeployqt then relocates/signs the copy under Frameworks).
           mkdir -p "$APP/Contents/Frameworks"
-          SDL3_DYLIB=$(ls /usr/local/lib/libSDL3.*.dylib | head -1)
-          SDL3_BASE=$(basename "$SDL3_DYLIB")
-          cp -L "$SDL3_DYLIB" "$APP/Contents/Frameworks/"
+          SDL3_BASE=libSDL3.0.dylib
+          cp -L "$SDL3_PREFIX/lib/$SDL3_BASE" "$APP/Contents/Frameworks/"
           # Find however SDL3 is currently referenced in the binary (rpath or path).
           OLD_REF=$(otool -L "$BIN" | awk '/libSDL3/{print $1; exit}')
           if [ -n "$OLD_REF" ]; then
             install_name_tool -change "$OLD_REF" "@executable_path/../Frameworks/$SDL3_BASE" "$BIN"
           fi
+          # The build added SDL3's directory on this runner as an rpath; the
+          # released app must not search there. (Qt's lib directory stays for
+          # now: macdeployqt resolves the Qt frameworks through it, then
+          # replaces it.)
+          sdl3_real=$(cd "$SDL3_PREFIX" && pwd -P)
+          for rp in $(otool -l "$BIN" | awk '/cmd LC_RPATH/{f=1} f && /path /{print $2; f=0}' | sort -u); do
+            case "$rp" in
+              "$SDL3_PREFIX"/*|"$sdl3_real"/*) install_name_tool -delete_rpath "$rp" "$BIN" ;;
+            esac
+          done
           # macdeployqt copies all of qml/QtQuick, LocalStorage included, which
           # pulls in QtSql and its SQL drivers. For the Mimer, ODBC and PostgreSQL
           # drivers it prints "ERROR: no file at ..." because their client
@@ -177,6 +196,13 @@ jobs:
             echo "::error::macdeployqt reported unexpected errors (see above)"
             exit 1
           fi
+          # The app may only look for libraries inside its bundle: no rpath to a
+          # directory of the build machine, in any architecture.
+          for arch in $(lipo -archs "$BIN"); do
+            rpaths=$(otool -arch "$arch" -l "$BIN" | awk '/cmd LC_RPATH/{f=1} f && /path /{print $2; f=0}' | sort -u | xargs)
+            echo "rpaths ($arch): $rpaths"
+            test "$rpaths" = "@executable_path/../Frameworks"
+          done
           # Drag-to-install layout: app + /Applications symlink.
           STAGE=dmgroot
           rm -rf "$STAGE"; mkdir -p "$STAGE"

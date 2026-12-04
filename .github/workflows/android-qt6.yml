@@ -75,12 +75,25 @@ jobs:
           cache-key-prefix: install-qt-action-qt6
       - name: Capture host Qt path
         run: echo "QT_HOST_PATH=$QT_ROOT_DIR" >> "$GITHUB_ENV"
-      - name: Install Qt 6.12.0 (Android arm64)
+      # Like upstream's build_test_versions the APK holds arm64-v8a and
+      # armeabi-v7a. armv7 is installed first so that QT_ROOT_DIR ends up on the
+      # arm64 kit, the primary ABI; Qt finds the armv7 kit next to it.
+      - name: Install Qt 6.12.0 (Android armv7)
         uses: jurplel/install-qt-action@v4
         with:
           version: 6.12.0
           # Qt >= 6.7 publishes Android only under the "all_os" host; with
           # "linux" install-qt-action cannot resolve 6.12.0.
+          host: all_os
+          target: android
+          arch: android_armv7
+          modules: qt5compat qtconnectivity qtserialport qtserialbus qtpositioning qtlocation qt3d qtquick3d qtshadertools qtimageformats qttasktree
+          cache: 'true'
+          cache-key-prefix: install-qt-action-qt6-android-armv7
+      - name: Install Qt 6.12.0 (Android arm64)
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: 6.12.0
           host: all_os
           target: android
           arch: android_arm64_v8a
@@ -94,15 +107,39 @@ jobs:
             -DQT_HOST_PATH=$QT_HOST_PATH \
             -DCMAKE_BUILD_TYPE=Release \
             -DANDROID_ABI=arm64-v8a \
+            -DQT_ANDROID_ABIS="arm64-v8a;armeabi-v7a" \
+            -DQT_ANDROID_SIGN_APK=ON \
             -DANDROID_PLATFORM=android-28 \
             -DANDROID_SDK_ROOT=$ANDROID_SDK_ROOT \
             -DANDROID_NDK=$ANDROID_NDK_ROOT
-      - name: Build (parallelism capped to avoid OOM)
-        run: cmake --build build --parallel 2
-      - name: Locate APK and zip
+      - name: Build
+        # Signed with upstream's test key: vesc_not_play_key.keystore, its alias
+        # and password are public in upstream's build_test_versions, which signs
+        # upstream's APKs outside Google Play with it. An unsigned APK cannot be
+        # installed. The resources are compiled as big resources, so no huge
+        # qrc_res.cpp has to fit into memory any more.
+        env:
+          QT_ANDROID_KEYSTORE_PATH: ${{ github.workspace }}/vesc_not_play_key.keystore
+          QT_ANDROID_KEYSTORE_ALIAS: vesc_key2
+          QT_ANDROID_KEYSTORE_STORE_PASS: abc123456
+          QT_ANDROID_KEYSTORE_KEY_PASS: abc123456
+        run: cmake --build build --parallel
+      - name: Check APK and zip
         run: |
-          APK=$(find build -path '*/android-build/*' -name '*.apk' | head -1)
-          test -n "$APK"
+          set -e
+          APK=build/android-build/vesc_tool.apk
+          BT="$ANDROID_SDK_ROOT/build-tools/36.0.0"
+          "$BT/apksigner" verify --print-certs "$APK"
+          badging=$("$BT/aapt2" dump badging "$APK")
+          echo "$badging" | grep -E "^package|sdkVersion|native-code"
+          echo "$badging" | grep -q "versionCode='222'"
+          echo "$badging" | grep -q "native-code: 'arm64-v8a' 'armeabi-v7a'"
+          # OpenSSL for Qt's TLS backend (cmake/VescToolAndroidOpenSSL.cmake).
+          for abi in arm64-v8a armeabi-v7a; do
+            for lib in libssl_3.so libcrypto_3.so; do
+              unzip -l "$APK" "lib/$abi/$lib" >/dev/null || { echo "::error::APK lacks lib/$abi/$lib"; exit 1; }
+            done
+          done
           # The release asset is a .zip containing the APK. Android is
           # mobile-only (USE_MOBILE), so there is a single APK.
           cp "$APK" vesc_tool_mobile.apk
