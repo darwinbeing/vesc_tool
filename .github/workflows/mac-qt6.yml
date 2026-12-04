@@ -20,13 +20,13 @@ on:
         default: true
         type: boolean
       mac_runner:
-        description: "macOS/iOS runner: macos-26 = all on Apple Silicon; macos-26-intel = all on Intel (when Apple Silicon runners are unavailable); native = x86_64 on Intel, arm64/universal/iOS on Apple Silicon"
+        description: "macOS/iOS runner: macos-26-intel = all on Intel (default); macos-26 = all on Apple Silicon; native = x86_64 on Intel, arm64/universal/iOS on Apple Silicon"
         required: true
-        default: "macos-26"
+        default: "macos-26-intel"
         type: choice
         options:
-          - macos-26
           - macos-26-intel
+          - macos-26
           - native
 
 permissions:
@@ -34,13 +34,13 @@ permissions:
 
 jobs:
   build:
-    # Runner chosen with the mac_runner input (default macos-26, Apple Silicon;
-    # macos-26-intel when Apple Silicon runners are unavailable). Builds for the
-    # other architecture are cross-compiled. Qt's clang_64 package is universal
-    # and SDL3 is built universal too, so every DMG ships universal libraries
-    # and only the VESC Tool executable has the leg's architecture(s); the lipo
-    # and minimum-macOS checks verify each app.
-    runs-on: ${{ inputs.mac_runner == 'native' && matrix.native_runner || inputs.mac_runner || 'macos-26' }}
+    # Runner chosen with the mac_runner input (default macos-26-intel, Intel;
+    # macos-26 for Apple Silicon). Builds for the other architecture are
+    # cross-compiled. Qt's clang_64 package is universal and SDL3 is built
+    # universal too, so every DMG ships universal libraries and only the VESC
+    # Tool executable has the leg's architecture(s); the lipo and minimum-macOS
+    # checks verify each app.
+    runs-on: ${{ inputs.mac_runner == 'native' && matrix.native_runner || inputs.mac_runner || 'macos-26-intel' }}
     strategy:
       fail-fast: false
       matrix:

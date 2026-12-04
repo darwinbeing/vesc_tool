@@ -15,13 +15,13 @@ on:
         default: "qt6-port"
         type: string
       mac_runner:
-        description: "macOS/iOS runner: macos-26 = all on Apple Silicon; macos-26-intel = all on Intel (when Apple Silicon runners are unavailable); native = x86_64 on Intel, arm64/universal/iOS on Apple Silicon"
+        description: "macOS/iOS runner: macos-26-intel = all on Intel (default); macos-26 = all on Apple Silicon; native = x86_64 on Intel, arm64/universal/iOS on Apple Silicon"
         required: true
-        default: "macos-26"
+        default: "macos-26-intel"
         type: choice
         options:
-          - macos-26
           - macos-26-intel
+          - macos-26
           - native
 
 # A new run for the same source replaces one still in progress.
@@ -213,11 +213,11 @@ jobs:
           done
 
   macos:
-    # Runner chosen with the mac_runner input (default macos-26, Apple Silicon;
-    # macos-26-intel when Apple Silicon runners are unavailable). Builds for the
-    # other architecture are cross-compiled. Qt's clang_64 package is universal
-    # and SDL3 is built universal too, as for the release DMGs; the lipo and
-    # minimum-macOS checks verify each app.
+    # Runner chosen with the mac_runner input (default macos-26-intel, Intel;
+    # macos-26 for Apple Silicon). Builds for the other architecture are
+    # cross-compiled. Qt's clang_64 package is universal and SDL3 is built
+    # universal too, as for the release DMGs; the lipo and minimum-macOS
+    # checks verify each app.
     strategy:
       fail-fast: false
       matrix:
@@ -227,7 +227,7 @@ jobs:
           - arch: x86_64
             native_runner: macos-26-intel
     name: macos (${{ matrix.arch }})
-    runs-on: ${{ inputs.mac_runner == 'native' && matrix.native_runner || inputs.mac_runner || 'macos-26' }}
+    runs-on: ${{ inputs.mac_runner == 'native' && matrix.native_runner || inputs.mac_runner || 'macos-26-intel' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -305,7 +305,7 @@ jobs:
 
   ios:
     # Runner chosen with the mac_runner input (see the macos job).
-    runs-on: ${{ inputs.mac_runner == 'native' && 'macos-26' || inputs.mac_runner || 'macos-26' }}
+    runs-on: ${{ inputs.mac_runner == 'native' && 'macos-26' || inputs.mac_runner || 'macos-26-intel' }}
     steps:
       - uses: actions/checkout@v4
         with:
