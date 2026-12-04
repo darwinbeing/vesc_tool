@@ -51,6 +51,11 @@ jobs:
           export VT_REF="${{ inputs.vt_ver }}"
           export PRERELEASE="${{ inputs.prerelease }}"
           bash .workflow-src/.github/scripts/generate_release_notes.sh
+      - name: Install Ninja
+        # Ninja, not the default Unix Makefiles: with Makefiles an unbounded
+        # cmake --build --parallel is make -j without a limit, which ran the
+        # runner out of memory, and Qt warns that multi-ABI builds need Ninja.
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -102,7 +107,7 @@ jobs:
           cache-key-prefix: install-qt-action-qt6-android
       - name: Configure
         run: |
-          cmake -S . -B build \
+          cmake -S . -B build -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE=$QT_ROOT_DIR/lib/cmake/Qt6/qt.toolchain.cmake \
             -DQT_HOST_PATH=$QT_HOST_PATH \
             -DCMAKE_BUILD_TYPE=Release \

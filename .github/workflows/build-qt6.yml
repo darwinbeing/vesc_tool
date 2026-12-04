@@ -128,6 +128,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.vt_ver }}
+      - name: Install Ninja
+        # Ninja, not the default Unix Makefiles: with Makefiles an unbounded
+        # cmake --build --parallel is make -j without a limit, which ran the
+        # runner out of memory, and Qt warns that multi-ABI builds need Ninja.
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -172,7 +177,7 @@ jobs:
           modules: qt5compat qtconnectivity qtserialport qtserialbus qtpositioning qtlocation qt3d qtquick3d qtshadertools qtimageformats qttasktree
       - name: Configure
         run: >
-          cmake -S . -B build
+          cmake -S . -B build -G Ninja
           -DCMAKE_TOOLCHAIN_FILE=$QT_ROOT_DIR/lib/cmake/Qt6/qt.toolchain.cmake
           -DQT_HOST_PATH=$QT_HOST_PATH
           -DCMAKE_BUILD_TYPE=Release
