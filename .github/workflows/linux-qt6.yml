@@ -137,20 +137,19 @@ jobs:
           # the Qt modules before it deploys QML, so it would bring QtSql but
           # not the SQL drivers; ask for the sql module explicitly.
           export EXTRA_QT_MODULES="sql"
-          # Like macdeployqt and windeployqt, ship the drivers but not the
-          # database client libraries the other drivers need (Mimer, Oracle,
-          # PostgreSQL, ODBC). linuxdeploy would bundle the ones installed on
-          # the runner and fail on the others; it skips what this list names.
-          excluded=""
-          for d in "$QT_ROOT_DIR"/plugins/sqldrivers/*.so; do
+          # The plugin deploys every driver in Qt's sqldrivers directory and
+          # fails when one needs a database client library that is not on the
+          # runner (Mimer, Oracle, ...); LINUXDEPLOY_EXCLUDED_LIBRARIES does not
+          # help there. Those drivers do not work without their client
+          # libraries anyway, so only SQLite (LocalStorage) is shipped: the
+          # others are moved aside while deploying and put back afterwards, so
+          # the Qt installation (and its cache) stays unchanged.
+          SQL_ASIDE="$RUNNER_TEMP/sqldrivers-aside"; mkdir -p "$SQL_ASIDE"
+          trap 'mv "$SQL_ASIDE"/* "$QT_ROOT_DIR/plugins/sqldrivers/" 2>/dev/null || true' EXIT
+          for d in "$QT_ROOT_DIR"/plugins/sqldrivers/*; do
             [ "$(basename "$d")" = libqsqlite.so ] && continue
-            for lib in $(readelf -d "$d" | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p' \
-                         | grep -v -E '^(libQt6|libc\.so|libm\.so|libstdc\+\+|libgcc_s|ld-linux|libpthread|libdl\.so|librt\.so)'); do
-              excluded="$excluded;$lib"
-            done
+            echo "Not shipping SQL driver $(basename "$d")"; mv "$d" "$SQL_ASIDE/"
           done
-          export LINUXDEPLOY_EXCLUDED_LIBRARIES="${excluded#;}"
-          echo "Not bundling database client libraries: $LINUXDEPLOY_EXCLUDED_LIBRARIES"
           curl -fLs -o linuxdeploy https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
           curl -fLs -o linuxdeploy-plugin-qt https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
           chmod +x linuxdeploy linuxdeploy-plugin-qt
