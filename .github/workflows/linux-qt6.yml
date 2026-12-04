@@ -124,15 +124,32 @@ jobs:
           # upstream does (build_appimage: linuxdeployqt6.py -qmlscandir ../)
           # and as Qt does for Android and iOS.
           export QML_SOURCES_PATHS="$PWD"
+          # Every module of the QML trees upstream ships whole, not only the
+          # ones VESC Tool's own QML imports: QML loaded at run time (device
+          # packages, scripts) may import any of them.
+          python3 .workflow-src/.github/scripts/qml_import_all.py "$QT_ROOT_DIR/qml" build/qml-deploy/AllQtModules.qml
+          # That includes QtQuick.LocalStorage, so the Qt plugin deploys the
+          # SQL drivers. linuxdeploy fails on a missing dependency, and the
+          # drivers for Mimer, PostgreSQL and ODBC need client libraries that
+          # are not installed and that the app does not use (LocalStorage uses
+          # SQLite). Move those drivers aside while deploying, then restore
+          # them, so the Qt installation (and its cache) stays unchanged.
+          SQL_ASIDE="$RUNNER_TEMP/sqldrivers-aside"; mkdir -p "$SQL_ASIDE"
+          for d in "$QT_ROOT_DIR"/plugins/sqldrivers/*.so; do
+            if ldd "$d" | grep -q 'not found'; then echo "Not deploying $(basename "$d")"; mv "$d" "$SQL_ASIDE/"; fi
+          done
           curl -fLs -o linuxdeploy https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
           curl -fLs -o linuxdeploy-plugin-qt https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
           chmod +x linuxdeploy linuxdeploy-plugin-qt
           ./linuxdeploy --appdir AppDir --plugin qt --output appimage
+          mv "$SQL_ASIDE"/* "$QT_ROOT_DIR/plugins/sqldrivers/" 2>/dev/null || true
           # The app cannot start its QML pages without these.
           for f in qml/QtQuick/qmldir qml/QtQuick/Controls/qmldir qml/QtQuick/Layouts/qmldir \
                    qml/Qt5Compat/GraphicalEffects/qmldir qml/QtLocation/qmldir \
                    qml/QtPositioning/qmldir qml/Qt3D/Core/qmldir qml/QtQuick/Scene3D/qmldir \
-                   plugins/platforms/libqxcb.so; do
+                   qml/QtQuick/Particles/qmldir qml/QtQuick/LocalStorage/qmldir \
+                   qml/QtQml/XmlListModel/qmldir qml/Qt/labs/settings/qmldir qml/Qt3D/Animation/qmldir \
+                   plugins/platforms/libqxcb.so plugins/sqldrivers/libqsqlite.so; do
             test -e "AppDir/usr/$f" || { echo "::error::AppImage lacks usr/$f"; exit 1; }
           done
           # linuxdeploy sets the run path to the AppImage's own lib directory;

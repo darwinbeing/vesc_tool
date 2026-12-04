@@ -121,6 +121,11 @@ jobs:
           # and the vc_redist installer. The QML imports are scanned in the
           # whole repository, as upstream's Linux build and Qt's Android and
           # iOS builds do; the desktop UI loads QML from mobile/ and res/.
+          # Every module of the QML trees upstream ships whole (build_win64.sh
+          # copies them), not only the ones VESC Tool's own QML imports: QML
+          # loaded at run time (device packages, scripts) may import any.
+          python .workflow-src\.github\scripts\qml_import_all.py "$env:QT_ROOT_DIR\qml" build\qml-deploy\AllQtModules.qml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & "$env:QT_ROOT_DIR\bin\windeployqt.exe" --qmldir "$env:GITHUB_WORKSPACE" (Join-Path $stage "VESC_Tool.exe")
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # In addition the VC++ runtime DLLs go next to the executable, as in
@@ -142,7 +147,10 @@ jobs:
           foreach ($f in @("vcruntime140.dll", "msvcp140.dll", "SDL3.dll", "Qt6Core.dll", "opengl32sw.dll",
                            "libssl-3-x64.dll", "libcrypto-3-x64.dll", "tls\qopensslbackend.dll",
                            "platforms\qwindows.dll", "qml\QtQuick\qmldir",
-                           "qml\QtLocation\qmldir", "qml\Qt3D\Core\qmldir")) {
+                           "qml\QtLocation\qmldir", "qml\Qt3D\Core\qmldir",
+                           "qml\QtQuick\Particles\qmldir", "qml\QtQuick\LocalStorage\qmldir",
+                           "qml\QtQml\XmlListModel\qmldir", "qml\Qt\labs\settings\qmldir",
+                           "qml\Qt3D\Animation\qmldir")) {
             if (-not (Test-Path (Join-Path $stage $f))) { Write-Error "Package lacks $f" }
           }
           Compress-Archive -Path "$stage\*" -DestinationPath "$stage.zip"

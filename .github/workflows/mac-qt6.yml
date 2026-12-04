@@ -194,6 +194,10 @@ jobs:
           # QML imports scanned in the whole repository, as upstream's Linux
           # build and Qt's Android and iOS builds do; the desktop UI loads QML
           # from mobile/ and res/.
+          # Every module of the QML trees upstream ships whole, not only the
+          # ones VESC Tool's own QML imports: QML loaded at run time (device
+          # packages, scripts) may import any of them.
+          python3 .workflow-src/.github/scripts/qml_import_all.py "$QT_ROOT_DIR/qml" build/qml-deploy/AllQtModules.qml
           "$QT_ROOT_DIR/bin/macdeployqt" "$APP" -qmldir="$PWD" 2>&1 | tee macdeployqt.log
           if grep "ERROR" macdeployqt.log | grep -v -E "libmimerapi|libiodbc|libpq"; then
             echo "::error::macdeployqt reported unexpected errors (see above)"
@@ -205,6 +209,10 @@ jobs:
             rpaths=$(otool -arch "$arch" -l "$BIN" | awk '/cmd LC_RPATH/{f=1} f && /path /{print $2; f=0}' | sort -u | xargs)
             echo "rpaths ($arch): $rpaths"
             test "$rpaths" = "@executable_path/../Frameworks"
+          done
+          # Modules of the QML trees that VESC Tool's own QML does not import.
+          for m in QtQuick/Particles QtQuick/LocalStorage QtQml/XmlListModel Qt/labs/settings Qt3D/Animation; do
+            test -f "$APP/Contents/Resources/qml/$m/qmldir" || { echo "::error::app lacks QML module $m"; exit 1; }
           done
           # Drag-to-install layout: app + /Applications symlink.
           STAGE=dmgroot
