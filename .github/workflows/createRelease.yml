@@ -143,8 +143,7 @@ jobs:
           workflow: Windows-qt6
           token: ${{ secrets.GITHUB_TOKEN }}
           inputs: '{ "vt_ver": "${{ env.VT_REF }}", "prerelease": "${{ inputs.prerelease }}", "release_notes": ${{ toJSON(inputs.release_notes) }} }'
-      # macOS-qt6 fans out to x86_64 / arm64 / universal via its own job matrix,
-      # so a single dispatch produces all three DMGs.
+      # macOS-qt6 builds only the universal DMG (x86_64 + arm64).
       - name: Invoke workflow macOS-qt6
         uses: benc-uk/workflow-dispatch@v1
         with:

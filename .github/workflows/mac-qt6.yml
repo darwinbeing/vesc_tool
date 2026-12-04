@@ -35,25 +35,17 @@ permissions:
 jobs:
   build:
     # Runner chosen with the mac_runner input (default macos-26-intel, Intel;
-    # macos-26 for Apple Silicon). Builds for the other architecture are
-    # cross-compiled. Qt's clang_64 package is universal and SDL3 is built
-    # universal too, so every DMG ships universal libraries and only the VESC
-    # Tool executable has the leg's architecture(s); the lipo and minimum-macOS
-    # checks verify each app.
+    # macos-26 for Apple Silicon). The release has only the universal DMG
+    # (x86_64 + arm64); the slice for the other architecture is cross-compiled.
+    # Qt's clang_64 package is universal and SDL3 is built universal too; the
+    # lipo and minimum-macOS checks verify the app. Single-architecture builds
+    # are compile-checked by Build-qt6.
     runs-on: ${{ inputs.mac_runner == 'native' && matrix.native_runner || inputs.mac_runner || 'macos-26-intel' }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          # native_runner: the runner each leg uses with mac_runner=native.
-          - arch_name: x86_64
-            native_runner: macos-26-intel
-            osx_arch: x86_64
-            suffix: mac-x86_64-Qt6
-          - arch_name: arm64
-            native_runner: macos-26
-            osx_arch: arm64
-            suffix: mac-arm64-Qt6
+          # native_runner: the runner used with mac_runner=native.
           - arch_name: universal
             native_runner: macos-26
             osx_arch: "x86_64;arm64"
@@ -114,10 +106,9 @@ jobs:
       - name: Install Ninja
         run: brew install ninja
       - name: Install SDL3
-        # Always universal, like the Qt frameworks macdeployqt bundles, whatever
-        # architecture this leg builds the app for. Installed into its own
-        # prefix, not /usr/local, which is Homebrew's on Intel runners; no sudo
-        # needed.
+        # Universal, like the Qt frameworks macdeployqt bundles. Installed into
+        # its own prefix, not /usr/local, which is Homebrew's on Intel runners;
+        # no sudo needed.
         run: |
           set -e
           SDL3_VER=3.2.10
