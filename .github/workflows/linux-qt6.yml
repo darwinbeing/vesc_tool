@@ -115,10 +115,13 @@ jobs:
           Categories=Utility;Development;
           EOF
           cp build_appimage/original_v.svg AppDir/usr/share/icons/hicolor/scalable/apps/vesc_tool.svg
-          # appimagetool needs a PNG for the AppImage's own icon (.DirIcon);
-          # render one from the same SVG.
+          # appimagetool makes the AppImage's own icon (.DirIcon) only from a
+          # PNG or XPM in the AppDir root, while linuxdeploy links the SVG
+          # there (it prefers SVG). Render a PNG from the same SVG and put it
+          # in the root as well.
           rsvg-convert -w 256 -h 256 build_appimage/original_v.svg \
             -o AppDir/usr/share/icons/hicolor/256x256/apps/vesc_tool.png
+          cp AppDir/usr/share/icons/hicolor/256x256/apps/vesc_tool.png AppDir/vesc_tool.png
           # Bundle SDL3 explicitly so linuxdeploy picks it up (it is a direct
           # dependency of the binary, but stage it to be safe).
           mkdir -p AppDir/usr/lib
