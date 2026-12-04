@@ -219,8 +219,17 @@ jobs:
           rm -rf "$STAGE"; mkdir -p "$STAGE"
           cp -R "$APP" "$STAGE/"
           ln -s /Applications "$STAGE/Applications"
-          hdiutil create -volname "VESC Tool" -srcfolder "$STAGE" -ov -format UDZO -fs HFS+ \
-            -o "VESC_Tool-${DMG_SUFFIX}.dmg"
+          # hdiutil create fails now and then with "Resource busy" on the
+          # hosted runners (a background service holds the image); retry.
+          for attempt in 1 2 3 4 5; do
+            if hdiutil create -volname "VESC Tool" -srcfolder "$STAGE" -ov -format UDZO -fs HFS+ \
+                 -o "VESC_Tool-${DMG_SUFFIX}.dmg"; then
+              break
+            fi
+            if [ "$attempt" = 5 ]; then echo "::error::hdiutil create failed 5 times"; exit 1; fi
+            echo "hdiutil create failed (attempt $attempt), retrying in 15 s"
+            sleep 15
+          done
       - name: Upload Release
         uses: svenstaro/upload-release-action@v2
         with:
