@@ -36,9 +36,10 @@ jobs:
   build:
     # Runner chosen with the mac_runner input (default macos-26, Apple Silicon;
     # macos-26-intel when Apple Silicon runners are unavailable). Builds for the
-    # other architecture are cross-compiled (Qt's clang_64 package is universal,
-    # SDL3 is built for the target archs); the lipo and minimum-macOS checks
-    # verify each app.
+    # other architecture are cross-compiled. Qt's clang_64 package is universal
+    # and SDL3 is built universal too, so every DMG ships universal libraries
+    # and only the VESC Tool executable has the leg's architecture(s); the lipo
+    # and minimum-macOS checks verify each app.
     runs-on: ${{ inputs.mac_runner == 'native' && matrix.native_runner || inputs.mac_runner || 'macos-26' }}
     strategy:
       fail-fast: false
@@ -113,9 +114,10 @@ jobs:
       - name: Install Ninja
         run: brew install ninja
       - name: Install SDL3
-        # Build SDL3 for this leg's architecture(s) so it links and bundles.
-        # Installed into its own prefix, not /usr/local, which is Homebrew's on
-        # Intel runners; no sudo needed.
+        # Always universal, like the Qt frameworks macdeployqt bundles, whatever
+        # architecture this leg builds the app for. Installed into its own
+        # prefix, not /usr/local, which is Homebrew's on Intel runners; no sudo
+        # needed.
         run: |
           set -e
           SDL3_VER=3.2.10
@@ -126,7 +128,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX="$SDL3_PREFIX" \
             -DCMAKE_INSTALL_LIBDIR=lib \
-            -DCMAKE_OSX_ARCHITECTURES="${{ matrix.osx_arch }}" \
+            -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64" \
             -DCMAKE_OSX_DEPLOYMENT_TARGET=$VT_MACOS_MIN
           cmake --build /tmp/sdl3-build --parallel
           cmake --install /tmp/sdl3-build
@@ -149,8 +151,8 @@ jobs:
           echo "VESC Tool: $got (expected: $want)"
           test "$got" = "$want"
           sdl=$(lipo -archs "$SDL3_PREFIX/lib/libSDL3.0.dylib" | tr ' ' '\n' | sort | xargs)
-          echo "SDL3: $sdl (expected: $want)"
-          test "$sdl" = "$want"
+          echo "SDL3: $sdl (expected: arm64 x86_64)"
+          test "$sdl" = "arm64 x86_64"
           minos() { otool -l "$1" | awk '/LC_BUILD_VERSION/{f=1} f && /minos/{print $2; exit}'; }
           app_min=$(minos "build/VESC Tool.app/Contents/MacOS/VESC Tool")
           sdl_min=$(minos "$SDL3_PREFIX/lib/libSDL3.0.dylib")
