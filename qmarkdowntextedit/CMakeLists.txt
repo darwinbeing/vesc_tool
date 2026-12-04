@@ -8,4 +8,4 @@
 )
 target_include_directories(vesc_tool PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
-target_sources(vesc_tool PRIVATE media.qrc)
+vt_add_qrc(media.qrc)

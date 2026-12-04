@@ -13,12 +13,17 @@ execute_process(
 
 project(vesc_tool VERSION 8.0 LANGUAGES C CXX)
 
-set(CMAKE_CXX_STANDARD 11)
+# Qt 6 requires C++17; qmake builds vesc_tool.pro (CONFIG += c++11) with
+# gnu++17 as well.
+set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTOUIC ON)
-set(CMAKE_AUTORCC ON)
 set(CMAKE_INCLUDE_CURRENT_DIR ON)
+
+# Resource files are registered with vt_add_qrc() and compiled by
+# vt_compile_resources() (big resources and qmlcachegen), not by AUTORCC.
+include(cmake/VescToolResources.cmake)
 
 # Windows needs clang-cl: upstream builds Windows with clang, and the C code
 # (LispBM, esp32 flasher) uses GNU extensions such as __attribute__((packed))
@@ -63,6 +68,16 @@ if(APPLE AND NOT IOS)
     message(STATUS "macOS deployment target: ${CMAKE_OSX_DEPLOYMENT_TARGET}")
 endif()
 
+# macOS: universal (x86_64 + arm64) by default, like vesc_tool.pro
+# (macx: QMAKE_APPLE_DEVICE_ARCHS = x86_64 arm64). An explicit
+# -DCMAKE_OSX_ARCHITECTURES (or the environment variable) still wins.
+if(APPLE AND NOT IOS AND NOT CMAKE_OSX_ARCHITECTURES)
+    set(CMAKE_OSX_ARCHITECTURES x86_64 arm64)
+endif()
+if(APPLE AND NOT IOS)
+    message(STATUS "macOS architectures: ${CMAKE_OSX_ARCHITECTURES}")
+endif()
+
 # PrintSupport: desktop and Android (matches vesc_tool.pro !ios). Not on iOS.
 if(NOT IOS)
     find_package(Qt6 REQUIRED COMPONENTS PrintSupport)
@@ -77,6 +92,26 @@ endif()
 # Gamepad support via SDL3 — desktop only, like the Qt 5 QtGamepad version.
 if(NOT ANDROID AND NOT IOS)
     find_package(SDL3 CONFIG REQUIRED)
+endif()
+
+# On macOS SDL3 must contain every architecture of the build. A single-arch
+# SDL3, such as Homebrew's, cannot link the universal default; say so here
+# instead of failing at the link.
+if(APPLE AND NOT IOS AND TARGET SDL3::SDL3-shared)
+    get_target_property(VT_SDL3_LIB SDL3::SDL3-shared LOCATION)
+    execute_process(COMMAND lipo -archs "${VT_SDL3_LIB}"
+        OUTPUT_VARIABLE VT_SDL3_ARCHS OUTPUT_STRIP_TRAILING_WHITESPACE)
+    separate_arguments(VT_SDL3_ARCHS)
+    foreach(arch IN LISTS CMAKE_OSX_ARCHITECTURES)
+        if(NOT arch IN_LIST VT_SDL3_ARCHS)
+            message(FATAL_ERROR
+                "SDL3 (${VT_SDL3_LIB}) has no ${arch} code, it is built for "
+                "${VT_SDL3_ARCHS}; this build is for ${CMAKE_OSX_ARCHITECTURES}. "
+                "Use a universal SDL3 (build it with -DCMAKE_OSX_ARCHITECTURES="
+                "\"x86_64;arm64\"), or build only for this Mac: "
+                "-DCMAKE_OSX_ARCHITECTURES=${CMAKE_HOST_SYSTEM_PROCESSOR}")
+        endif()
+    endforeach()
 endif()
 
 # CAN bus via Qt SerialBus — all platforms (upstream: off, see the top).
@@ -133,8 +168,20 @@ target_compile_definitions(vesc_tool PRIVATE
     VT_IS_TEST_VERSION=${VT_IS_TEST_VERSION}
     VT_GIT_COMMIT=${VT_GIT_COMMIT}
     HAS_BLUETOOTH
-    VER_NEUTRAL
 )
+
+# Edition: icon, logo and About text (vesc_tool.pro: CONFIG += build_original,
+# build_platinum, ..., build_free; neutral when none is given).
+set(VT_EDITIONS neutral original platinum gold silver bronze free)
+list(JOIN VT_EDITIONS ", " VT_EDITIONS_TEXT)
+set(VT_EDITION neutral CACHE STRING "VESC Tool edition: ${VT_EDITIONS_TEXT}")
+set_property(CACHE VT_EDITION PROPERTY STRINGS ${VT_EDITIONS})
+if(NOT VT_EDITION IN_LIST VT_EDITIONS)
+    message(FATAL_ERROR "VT_EDITION must be one of: ${VT_EDITIONS_TEXT}")
+endif()
+string(TOUPPER "${VT_EDITION}" VT_EDITION_UPPER)
+target_compile_definitions(vesc_tool PRIVATE VER_${VT_EDITION_UPPER})
+message(STATUS "VESC Tool edition: ${VT_EDITION}")
 
 # Serial port: enabled wherever Qt ships qtserialport — desktop and Android.
 # Not available on iOS.
@@ -156,7 +203,7 @@ endif()
 target_compile_definitions(vesc_tool PRIVATE HAS_POS)
 
 if(WIN32)
-    target_compile_definitions(vesc_tool PRIVATE _USE_MATH_DEFINES NOMINMAX)
+    target_compile_definitions(vesc_tool PRIVATE _USE_MATH_DEFINES)
     set_target_properties(vesc_tool PROPERTIES WIN32_EXECUTABLE ON)
 
     # Touchpad paging on Windows (matches vesc_tool.pro win32).
@@ -237,15 +284,34 @@ if(ANDROID)
         -Wl,-z,max-page-size=16384
         -Wl,-z,common-page-size=16384)
 
+    # A multi-ABI build configures this project once more for each extra ABI
+    # and passes on only Qt's own settings; pass on the build options too.
+    list(APPEND QT_ANDROID_MULTI_ABI_FORWARD_VARS
+        VT_EDITION VT_ENABLE_CANBUS VT_ENABLE_LISPBM VT_QML_CACHEGEN)
+
+    # Version code per ABI, as in vesc_tool.pro. A multi-ABI APK
+    # (-DQT_ANDROID_ABIS="arm64-v8a;armeabi-v7a") takes the code of the
+    # primary ABI, the one of the Qt kit it is configured with.
+    set(VT_ANDROID_VERSION_ARMV7 221)
+    set(VT_ANDROID_VERSION_ARM64 222)
+    if(ANDROID_ABI STREQUAL "armeabi-v7a")
+        set(VT_ANDROID_VERSION ${VT_ANDROID_VERSION_ARMV7})
+    else()
+        set(VT_ANDROID_VERSION ${VT_ANDROID_VERSION_ARM64})
+    endif()
+
     # Generate AndroidManifest.xml from the .in template.
     # The .in file uses @VAR@ CMake tokens for version substitution; %%...%% tokens
     # are androiddeployqt placeholders that configure_file leaves intact.
-    # Matches vesc_tool.pro: VT_ANDROID_VERSION = VT_ANDROID_VERSION_ARM64.
-    set(VT_ANDROID_VERSION 222)
-    configure_file(
-        ${CMAKE_CURRENT_SOURCE_DIR}/android/AndroidManifest.xml.in
-        ${CMAKE_CURRENT_SOURCE_DIR}/android/AndroidManifest.xml
-        @ONLY)
+    # The manifest goes into the source tree like qmake's QMAKE_SUBSTITUTES.
+    # The per-ABI sub-builds of a multi-ABI build only compile the library, so
+    # they must not overwrite it with their own version code.
+    if(NOT QT_IS_ANDROID_MULTI_ABI_EXTERNAL_PROJECT)
+        configure_file(
+            ${CMAKE_CURRENT_SOURCE_DIR}/android/AndroidManifest.xml.in
+            ${CMAKE_CURRENT_SOURCE_DIR}/android/AndroidManifest.xml
+            @ONLY)
+    endif()
 
     set_target_properties(vesc_tool PROPERTIES
         QT_ANDROID_PACKAGE_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/android
@@ -382,10 +448,44 @@ target_link_libraries(vesc_tool PRIVATE
     Qt6::OpenGLWidgets
 )
 
+# --- Compiler flags (vesc_tool.pro) ---
+# QMAKE_CXXFLAGS: -Wno-deprecated everywhere, -Wno-deprecated-copy except on
+# Android. C++ only, like QMAKE_CXXFLAGS.
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+    target_compile_options(vesc_tool PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wno-deprecated>)
+    if(NOT ANDROID)
+        target_compile_options(vesc_tool PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wno-deprecated-copy>)
+    endif()
+endif()
+
+# Release optimization as in upstream's qmake builds: -O2 (CMake's Release
+# uses -O3), -Oz on Android (android-clang mkspec), and on macOS -O2 -g
+# (vesc_tool.pro: macx uses the RELEASE_WITH_DEBUGINFO flags). The last -O
+# option wins, so these override CMake's defaults. clang-cl keeps CMake's /O2.
+# iOS is left to the Xcode settings.
+if(NOT MSVC AND NOT IOS)
+    if(ANDROID)
+        set(VT_RELEASE_OPT -Oz)
+    else()
+        set(VT_RELEASE_OPT -O2)
+    endif()
+    if(APPLE)
+        list(APPEND VT_RELEASE_OPT -g)
+    endif()
+    target_compile_options(vesc_tool PRIVATE
+        "$<$<AND:$<CONFIG:Release>,$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>>:${VT_RELEASE_OPT}>")
+endif()
+
+# Linux and Windows executable name (vesc_tool.pro: TARGET = vesc_tool_$$VT_VERSION).
+# Android keeps vesc_tool (android.app.lib_name), Apple uses "VESC Tool".
+if(NOT APPLE AND NOT ANDROID)
+    set_target_properties(vesc_tool PROPERTIES OUTPUT_NAME "vesc_tool_${VT_VERSION}")
+endif()
+
 # --- Resources ---
 # Firmware is not built in: like upstream 8.00 the app downloads the firmware
 # archives at run time (res_fw*.rcc from the VESC firmware archive).
-target_sources(vesc_tool PRIVATE
+vt_add_qrc(
     res.qrc
     res_custom_module.qrc
     res_lisp.qrc
@@ -393,7 +493,7 @@ target_sources(vesc_tool PRIVATE
     res/config/res_config.qrc
     res/qml_compat/res_qml_compat.qrc
     res_fw_bms.qrc
-    res_neutral.qrc
+    res_${VT_EDITION}.qrc
 )
 
 # --- macOS app bundle configuration ---
@@ -414,7 +514,7 @@ if(APPLE AND NOT IOS)
         MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/macos/Info.plist")
 endif()
 
-# Subdirectory source contributions (added in later tasks):
+# Sources of the subdirectories:
 add_subdirectory(pages)
 add_subdirectory(widgets)
 add_subdirectory(mobile)
@@ -427,3 +527,6 @@ add_subdirectory(display_tool)
 add_subdirectory(qmarkdowntextedit)
 add_subdirectory(maddy)
 add_subdirectory(minimp3)
+
+# All resource files are registered now (vt_add_qrc), compile them.
+vt_compile_resources(vesc_tool)

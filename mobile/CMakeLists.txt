@@ -12,4 +12,4 @@ if(ANDROID OR IOS)
 endif()
 target_include_directories(vesc_tool PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
-target_sources(vesc_tool PRIVATE qml.qrc)
+vt_add_qrc(qml.qrc)
