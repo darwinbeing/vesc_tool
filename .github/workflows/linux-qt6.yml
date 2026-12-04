@@ -120,8 +120,10 @@ jobs:
           cp -L "$SDL3_PREFIX/lib/libSDL3.so.0" AppDir/usr/lib/
           # Run linuxdeploy with the Qt plugin. The QML lives in the resources,
           # so the plugin has to be told where the sources are to deploy the
-          # QML modules they import (upstream: linuxdeployqt6.py -qmlscandir).
-          export QML_SOURCES_PATHS="$PWD/mobile:$PWD/res"
+          # QML modules they import. It scans the whole repository, as
+          # upstream does (build_appimage: linuxdeployqt6.py -qmlscandir ../)
+          # and as Qt does for Android and iOS.
+          export QML_SOURCES_PATHS="$PWD"
           curl -fLs -o linuxdeploy https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
           curl -fLs -o linuxdeploy-plugin-qt https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
           chmod +x linuxdeploy linuxdeploy-plugin-qt

@@ -191,7 +191,10 @@ jobs:
           # every earlier DMG had them too. Any other macdeployqt ERROR (a real
           # missing dependency) fails the job.
           set -o pipefail
-          "$QT_ROOT_DIR/bin/macdeployqt" "$APP" -qmldir=mobile 2>&1 | tee macdeployqt.log
+          # QML imports scanned in the whole repository, as upstream's Linux
+          # build and Qt's Android and iOS builds do; the desktop UI loads QML
+          # from mobile/ and res/.
+          "$QT_ROOT_DIR/bin/macdeployqt" "$APP" -qmldir="$PWD" 2>&1 | tee macdeployqt.log
           if grep "ERROR" macdeployqt.log | grep -v -E "libmimerapi|libiodbc|libpq"; then
             echo "::error::macdeployqt reported unexpected errors (see above)"
             exit 1

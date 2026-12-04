@@ -118,8 +118,10 @@ jobs:
           # windeployqt with its defaults: everything it deploys is kept,
           # including opengl32sw.dll (software OpenGL; main.cpp makes Qt Quick
           # render with OpenGL on Windows, so VMs and remote desktops need it)
-          # and the vc_redist installer.
-          & "$env:QT_ROOT_DIR\bin\windeployqt.exe" --qmldir mobile (Join-Path $stage "VESC_Tool.exe")
+          # and the vc_redist installer. The QML imports are scanned in the
+          # whole repository, as upstream's Linux build and Qt's Android and
+          # iOS builds do; the desktop UI loads QML from mobile/ and res/.
+          & "$env:QT_ROOT_DIR\bin\windeployqt.exe" --qmldir "$env:GITHUB_WORKSPACE" (Join-Path $stage "VESC_Tool.exe")
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # In addition the VC++ runtime DLLs go next to the executable, as in
           # upstream's build_win64.sh, so the app also starts where the runtime
