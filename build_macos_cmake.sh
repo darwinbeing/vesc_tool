@@ -6,10 +6,10 @@
 #   QT_PREFIX    Qt install (its macos directory); defaults to CMAKE_PREFIX_PATH
 #   ARCHS        "x86_64;arm64" (default, universal like vesc_tool.pro),
 #                "x86_64" or "arm64"
-#   SDL3_PREFIX  SDL3 install to use. Default: build/sdl3-<version>-<arch>,
-#                <arch> being universal, x86_64 or arm64, built here from
-#                source the first time, with the same version and options as
-#                the release workflow.
+#   SDL3_PREFIX  SDL3 install to use. Default: build/sdl3-<version>-universal,
+#                built here from source the first time, with the same version
+#                and options as the release workflow. SDL3 is universal for
+#                every ARCHS, like the Qt frameworks, which are universal too.
 #   BUILD_DIR    build directory, default build/macos
 set -e
 
@@ -45,9 +45,9 @@ if command -v ninja >/dev/null; then
 fi
 
 if [ -z "$SDL3_PREFIX" ]; then
-    SDL3_PREFIX="$PWD/build/sdl3-$SDL3_VER-$ARCH_NAME"
+    SDL3_PREFIX="$PWD/build/sdl3-$SDL3_VER-universal"
     if [ ! -f "$SDL3_PREFIX/lib/libSDL3.0.dylib" ]; then
-        echo "Building SDL3 $SDL3_VER ($ARCH_NAME, macOS $MACOS_MIN) into $SDL3_PREFIX"
+        echo "Building SDL3 $SDL3_VER (universal, macOS $MACOS_MIN) into $SDL3_PREFIX"
         SDL3_SRC="build/sdl3-src"
         mkdir -p "$SDL3_SRC"
         if [ ! -d "$SDL3_SRC/SDL3-$SDL3_VER" ]; then
@@ -60,7 +60,7 @@ if [ -z "$SDL3_PREFIX" ]; then
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX="$SDL3_PREFIX" \
             -DCMAKE_INSTALL_LIBDIR=lib \
-            -DCMAKE_OSX_ARCHITECTURES="$ARCHS" \
+            -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64" \
             -DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOS_MIN"
         cmake --build "$SDL3_PREFIX-build" --parallel
         cmake --install "$SDL3_PREFIX-build"
@@ -92,4 +92,4 @@ if otool -l "$BIN" | grep -q "path $SDL3_PREFIX/lib "; then
     install_name_tool -delete_rpath "$SDL3_PREFIX/lib" "$BIN"
 fi
 
-echo "Built: $APP ($ARCH_NAME: $(lipo -archs "$BIN"), SDL3 from $SDL3_PREFIX)"
+echo "Built: $APP ($ARCH_NAME: $(lipo -archs "$BIN"), SDL3 $(lipo -archs "$APP/Contents/Frameworks/libSDL3.0.dylib") from $SDL3_PREFIX)"
