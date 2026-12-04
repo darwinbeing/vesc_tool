@@ -59,7 +59,7 @@ jobs:
           sudo apt-get install -y build-essential ninja-build \
             libgl1-mesa-dev libxkbcommon-dev libxkbcommon-x11-dev \
             libbluetooth-dev '^libxcb.*-dev' libx11-xcb-dev \
-            libglu1-mesa-dev libxrender-dev libxi-dev libfuse2
+            libglu1-mesa-dev libxrender-dev libxi-dev libfuse2 librsvg2-bin
       - name: Install Qt 6.12.0
         uses: jurplel/install-qt-action@v4
         with:
@@ -101,7 +101,8 @@ jobs:
           # Desktop entry and icon as in upstream's build_appimage/ (its
           # vesc_tool.desktop and original_v.svg), with Exec/Icon in the form
           # linuxdeploy expects.
-          mkdir -p AppDir/usr/share/applications AppDir/usr/share/icons/hicolor/scalable/apps
+          mkdir -p AppDir/usr/share/applications AppDir/usr/share/icons/hicolor/scalable/apps \
+                   AppDir/usr/share/icons/hicolor/256x256/apps
           cat > AppDir/usr/share/applications/vesc_tool.desktop <<'EOF'
           [Desktop Entry]
           Version=1.0
@@ -114,6 +115,10 @@ jobs:
           Categories=Utility;Development;
           EOF
           cp build_appimage/original_v.svg AppDir/usr/share/icons/hicolor/scalable/apps/vesc_tool.svg
+          # appimagetool needs a PNG for the AppImage's own icon (.DirIcon);
+          # render one from the same SVG.
+          rsvg-convert -w 256 -h 256 build_appimage/original_v.svg \
+            -o AppDir/usr/share/icons/hicolor/256x256/apps/vesc_tool.png
           # Bundle SDL3 explicitly so linuxdeploy picks it up (it is a direct
           # dependency of the binary, but stage it to be safe).
           mkdir -p AppDir/usr/lib
@@ -128,21 +133,28 @@ jobs:
           # ones VESC Tool's own QML imports: QML loaded at run time (device
           # packages, scripts) may import any of them.
           python3 .workflow-src/.github/scripts/qml_import_all.py "$QT_ROOT_DIR/qml" build/qml-deploy/AllQtModules.qml
-          # That includes QtQuick.LocalStorage, so the Qt plugin deploys the
-          # SQL drivers. linuxdeploy fails on a missing dependency, and the
-          # drivers for Mimer, PostgreSQL and ODBC need client libraries that
-          # are not installed and that the app does not use (LocalStorage uses
-          # SQLite). Move those drivers aside while deploying, then restore
-          # them, so the Qt installation (and its cache) stays unchanged.
-          SQL_ASIDE="$RUNNER_TEMP/sqldrivers-aside"; mkdir -p "$SQL_ASIDE"
+          # QtQuick.LocalStorage needs Qt's SQLite driver. The Qt plugin picks
+          # the Qt modules before it deploys QML, so it would bring QtSql but
+          # not the SQL drivers; ask for the sql module explicitly.
+          export EXTRA_QT_MODULES="sql"
+          # Like macdeployqt and windeployqt, ship the drivers but not the
+          # database client libraries the other drivers need (Mimer, Oracle,
+          # PostgreSQL, ODBC). linuxdeploy would bundle the ones installed on
+          # the runner and fail on the others; it skips what this list names.
+          excluded=""
           for d in "$QT_ROOT_DIR"/plugins/sqldrivers/*.so; do
-            if ldd "$d" | grep -q 'not found'; then echo "Not deploying $(basename "$d")"; mv "$d" "$SQL_ASIDE/"; fi
+            [ "$(basename "$d")" = libqsqlite.so ] && continue
+            for lib in $(readelf -d "$d" | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p' \
+                         | grep -v -E '^(libQt6|libc\.so|libm\.so|libstdc\+\+|libgcc_s|ld-linux|libpthread|libdl\.so|librt\.so)'); do
+              excluded="$excluded;$lib"
+            done
           done
+          export LINUXDEPLOY_EXCLUDED_LIBRARIES="${excluded#;}"
+          echo "Not bundling database client libraries: $LINUXDEPLOY_EXCLUDED_LIBRARIES"
           curl -fLs -o linuxdeploy https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
           curl -fLs -o linuxdeploy-plugin-qt https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
           chmod +x linuxdeploy linuxdeploy-plugin-qt
           ./linuxdeploy --appdir AppDir --plugin qt --output appimage
-          mv "$SQL_ASIDE"/* "$QT_ROOT_DIR/plugins/sqldrivers/" 2>/dev/null || true
           # The app cannot start its QML pages without these.
           for f in qml/QtQuick/qmldir qml/QtQuick/Controls/qmldir qml/QtQuick/Layouts/qmldir \
                    qml/Qt5Compat/GraphicalEffects/qmldir qml/QtLocation/qmldir \
@@ -152,6 +164,7 @@ jobs:
                    plugins/platforms/libqxcb.so plugins/sqldrivers/libqsqlite.so; do
             test -e "AppDir/usr/$f" || { echo "::error::AppImage lacks usr/$f"; exit 1; }
           done
+          test -e AppDir/.DirIcon || { echo "::error::AppImage has no .DirIcon"; exit 1; }
           # linuxdeploy sets the run path to the AppImage's own lib directory;
           # nothing may point at a directory of this runner.
           readelf -d AppDir/usr/bin/vesc_tool | grep -E 'R(UN)?PATH' || true
