@@ -48,6 +48,12 @@ endif()
 #   - OpenSSL bundled on Android (cmake/VescToolAndroidOpenSSL.cmake), so the
 #     app has TLS there; upstream ships none, which leaves Android without
 #     HTTPS. Disable with -DVT_ANDROID_OPENSSL=OFF.
+#   - android/AndroidManifest.xml.in: extract_android_style "minimal" instead
+#     of upstream's "full". With Qt 6.12, "full" makes the app crash on its
+#     first start: Qt's loader extracts the style before it loads the native
+#     libraries, and the "full" extraction calls into the platform plugin
+#     (UnsatisfiedLinkError in ExtractStyle.extractNativeChunkInfo20).
+#     "minimal" is what the manifest itself recommends for Qt Quick Controls 2.
 option(VT_ENABLE_CANBUS "Enable CAN bus support (Qt SerialBus). May conflict with static builds." ON)
 
 # --- Qt 6 ---
