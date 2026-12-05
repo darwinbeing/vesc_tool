@@ -251,14 +251,14 @@ END
     target_sources(vesc_tool PRIVATE "${VT_WIN_RC}")
 endif()
 
-# LispBM runs the Lisp code on the devices of the Virtual ESC. Off by default
+# LispBM runs the Lisp code on the devices of the Virtual VESC. Off by default
 # on iOS (matches vesc_tool.pro: ios: CONFIG += no_lispbm).
 if(IOS)
     set(VT_LISPBM_DEFAULT OFF)
 else()
     set(VT_LISPBM_DEFAULT ON)
 endif()
-option(VT_ENABLE_LISPBM "Run LispBM on the devices of the Virtual ESC" ${VT_LISPBM_DEFAULT})
+option(VT_ENABLE_LISPBM "Run LispBM on the devices of the Virtual VESC" ${VT_LISPBM_DEFAULT})
 if(VT_ENABLE_LISPBM)
     target_compile_definitions(vesc_tool PRIVATE HAS_LISPBM)
     set(VT_LBM ${CMAKE_CURRENT_SOURCE_DIR}/lispBM/lispBM)

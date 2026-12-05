@@ -36,7 +36,6 @@
 #include "pages/pageconnection.h"
 #include "widgets/ppmmap.h"
 #include "widgets/adcmap.h"
-#include "widgets/aspectimglabel.h"
 
 #ifdef HAS_GAMEPAD
 #include "gamepad.h"
@@ -58,6 +57,7 @@ public:
 
     VescInterface *vesc() const;
     void setVesc(VescInterface *vesc);
+    void reject() override;
     void setUseGamepadControl(bool useControl);
     bool isUsingGamepadControl();
 
@@ -109,6 +109,7 @@ private:
     bool mLastIsDark;
 
     void saveSettingsChanged();
+    void fitToTab();
 
 };
 

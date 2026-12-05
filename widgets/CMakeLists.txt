@@ -21,18 +21,19 @@ target_sources(vesc_tool PRIVATE
     detectfochall.cpp detectfochall.h detectfochall.ui
     ppmmap.cpp ppmmap.h ppmmap.ui
     adcmap.cpp adcmap.h adcmap.ui
-    rtdatatext.cpp rtdatatext.h
     nrfpair.cpp nrfpair.h nrfpair.ui
     scripteditor.cpp scripteditor.h scripteditor.ui
     vtextbrowser.cpp vtextbrowser.h
-    imagewidget.cpp imagewidget.h
     parameditstring.cpp parameditstring.h parameditstring.ui
     paramdialog.cpp paramdialog.h paramdialog.ui
-    aspectimglabel.cpp aspectimglabel.h
     historylineedit.cpp historylineedit.h
     detectallfocdialog.cpp detectallfocdialog.h detectallfocdialog.ui
     dirsetup.cpp dirsetup.h dirsetup.ui
     vesc3dview.cpp vesc3dview.h
     superslider.cpp superslider.h
+    searchbox.cpp searchbox.h
+    sparkline.cpp sparkline.h
+    hallplot.cpp hallplot.h
+    mapplot.cpp mapplot.h
 )
 target_include_directories(vesc_tool PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

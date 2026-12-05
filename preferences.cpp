@@ -24,6 +24,9 @@
 #include <QFileDialog>
 #include "utility.h"
 
+// Default poll rates in Hz of realtime data, app data, IMU data and BMS data
+static const double pollDefaults[] = {50.0, 50.0, 50.0, 10.0};
+
 Preferences::Preferences(QWidget *parent) :
     QDialog(parent),
     ui(new Ui::Preferences)
@@ -54,6 +57,11 @@ Preferences::Preferences(QWidget *parent) :
     ui->jsConf4Button->setIcon(Utility::getIcon("icons/Horizontal Settings Mixer-96.png"));
     ui->jsResetConfigButton->setIcon(Utility::getIcon("icons/Restart-96.png"));
     ui->pathLocalLogChooseButton->setIcon(Utility::getIcon("icons/Open Folder-96.png"));
+    ui->estopNoteIcon->setPixmap(Utility::getIcon("icons/About-96.png"));
+    ui->pollNoteIcon->setPixmap(Utility::getIcon("icons/About-96.png"));
+    ui->pollNoteLabel->setText(tr("Each rate can be set from %1 to %2 Hz. Defaults: RT %3, App %4, IMU %5, BMS %6 Hz.").
+                               arg(ui->pollRtDataBox->minimum()).arg(ui->pollRtDataBox->maximum()).
+                               arg(pollDefaults[0]).arg(pollDefaults[1]).arg(pollDefaults[2]).arg(pollDefaults[3]));
 
     ui->uiScaleBox->setValue(mSettings.value("app_scale_factor", 1.0).toDouble());
     ui->uiPlotWidthBox->setValue(mSettings.value("plot_line_width",4.0).toDouble());
@@ -61,10 +69,10 @@ Preferences::Preferences(QWidget *parent) :
     ui->pathScriptInputEdit->setText(mSettings.value("path_script_input", "./log").toString());
     ui->pathScriptOutputEdit->setText(mSettings.value("path_script_output", "./log").toString());
     ui->pathLocalLogEdit->setText(mSettings.value("path_local_log", "./log_local").toString());
-    ui->pollRtDataBox->setValue(mSettings.value("poll_rate_rt_data", 50.0).toDouble());
-    ui->pollAppDataBox->setValue(mSettings.value("poll_rate_app_data", 20.0).toDouble());
-    ui->pollImuDataBox->setValue(mSettings.value("poll_rate_imu_data", 50.0).toDouble());
-    ui->pollBmsDataBox->setValue(mSettings.value("poll_rate_bms_data", 10.0).toDouble());
+    ui->pollRtDataBox->setValue(mSettings.value("poll_rate_rt_data", pollDefaults[0]).toDouble());
+    ui->pollAppDataBox->setValue(mSettings.value("poll_rate_app_data", pollDefaults[1]).toDouble());
+    ui->pollImuDataBox->setValue(mSettings.value("poll_rate_imu_data", pollDefaults[2]).toDouble());
+    ui->pollBmsDataBox->setValue(mSettings.value("poll_rate_bms_data", pollDefaults[3]).toDouble());
     ui->darkModeBox->setChecked(Utility::isDarkMode());
     ui->estopTimeBox->setValue(mSettings.value("estop_ms", 5000).toInt());
 
@@ -130,6 +138,10 @@ Preferences::Preferences(QWidget *parent) :
     ui->reconnectCanBox->setChecked(mSettings.value("reconnectLastCan", true).toBool());
     ui->reduceLispBox->setChecked(mSettings.value("reduceLisp", false).toBool());
     ui->replMaxLineBox->setValue(mSettings.value("scripting/replMaxLines", 5000).toInt());
+
+    connect(ui->tabWidget, &QTabWidget::currentChanged, this, [this] {
+        QTimer::singleShot(0, this, &Preferences::fitToTab);
+    });
 
     saveSettingsChanged();
 }
@@ -208,6 +220,11 @@ void Preferences::closeEvent(QCloseEvent *event)
     event->accept();
 }
 
+void Preferences::reject()
+{
+    close();
+}
+
 void Preferences::showEvent(QShowEvent *event)
 {
     if (mVesc) {
@@ -215,6 +232,8 @@ void Preferences::showEvent(QShowEvent *event)
         ui->qmlUiAskBox->setChecked(mVesc->askQmlLoad());
         ui->showFwUpdateBox->setChecked(mVesc->showFwUpdateAvailable());
     }
+
+    QTimer::singleShot(0, this, &Preferences::fitToTab);
     event->accept();
 }
 
@@ -309,6 +328,23 @@ void Preferences::timerSlot()
 #endif
 }
 
+void Preferences::fitToTab()
+{
+    // The dialog takes the height of the open tab, so that a short tab does not leave an empty window
+    QWidget *page = ui->tabWidget->currentWidget();
+    for (int i = 0;i < ui->tabWidget->count();i++) {
+        ui->tabWidget->widget(i)->setSizePolicy(QSizePolicy::Preferred,
+                                                ui->tabWidget->widget(i) == page ?
+                                                    QSizePolicy::Preferred : QSizePolicy::Ignored);
+    }
+    ui->tabWidget->updateGeometry();
+    layout()->activate();
+
+    int pageHeight = page->hasHeightForWidth() ?
+                page->heightForWidth(page->width()) : page->minimumSizeHint().height();
+    resize(width(), height() - page->height() + pageHeight);
+}
+
 void Preferences::on_uiScaleBox_valueChanged(double arg1)
 {
     mSettings.setValue("app_scale_factor", arg1);
@@ -369,14 +405,18 @@ void Preferences::on_qmlUiAskBox_toggled(bool checked)
 
 void Preferences::on_pathRtLogChooseButton_clicked()
 {
-    ui->pathRtLogEdit->setText(
-                QFileDialog::getExistingDirectory(this, "Choose RT log output directory"));
+    QString dir = QFileDialog::getExistingDirectory(this, "Choose RT log output directory");
+    if (!dir.isEmpty()) {
+        ui->pathRtLogEdit->setText(dir);
+    }
 }
 
 void Preferences::on_pathScriptInputChooseButton_clicked()
 {
-    ui->pathScriptInputEdit->setText(
-                QFileDialog::getExistingDirectory(this, "Choose script input file directory"));
+    QString dir = QFileDialog::getExistingDirectory(this, "Choose script input file directory");
+    if (!dir.isEmpty()) {
+        ui->pathScriptInputEdit->setText(dir);
+    }
 }
 
 void Preferences::on_pathRtLogEdit_textChanged(const QString &arg1)
@@ -393,8 +433,10 @@ void Preferences::on_pathScriptInputEdit_textChanged(const QString &arg1)
 
 void Preferences::on_pathScriptOutputChooseButton_clicked()
 {
-    ui->pathScriptOutputEdit->setText(
-                QFileDialog::getExistingDirectory(this, "Choose script output file directory"));
+    QString dir = QFileDialog::getExistingDirectory(this, "Choose script output file directory");
+    if (!dir.isEmpty()) {
+        ui->pathScriptOutputEdit->setText(dir);
+    }
 }
 
 void Preferences::on_pathScriptOutputEdit_textChanged(const QString &arg1)
@@ -429,10 +471,10 @@ void Preferences::on_pollBmsDataBox_valueChanged(double arg1)
 
 void Preferences::on_pollRestoreButton_clicked()
 {
-    ui->pollRtDataBox->setValue(50.0);
-    ui->pollAppDataBox->setValue(20.0);
-    ui->pollImuDataBox->setValue(50.0);
-    ui->pollBmsDataBox->setValue(10.0);
+    ui->pollRtDataBox->setValue(pollDefaults[0]);
+    ui->pollAppDataBox->setValue(pollDefaults[1]);
+    ui->pollImuDataBox->setValue(pollDefaults[2]);
+    ui->pollBmsDataBox->setValue(pollDefaults[3]);
 }
 
 void Preferences::on_darkModeBox_toggled(bool checked)
@@ -497,8 +539,10 @@ void Preferences::on_estopTimeBox_valueChanged(int arg1)
 
 void Preferences::on_pathLocalLogChooseButton_clicked()
 {
-    ui->pathLocalLogEdit->setText(
-                QFileDialog::getExistingDirectory(this, "Choose local log output file directory"));
+    QString dir = QFileDialog::getExistingDirectory(this, "Choose local log output file directory");
+    if (!dir.isEmpty()) {
+        ui->pathLocalLogEdit->setText(dir);
+    }
 }
 
 void Preferences::on_pathLocalLogEdit_textChanged(const QString &arg1)
