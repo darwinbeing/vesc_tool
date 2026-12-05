@@ -79,7 +79,7 @@ python3 -m venv "$TOOLS_VENV"
 "$TOOLS_VENV/bin/pip" install "git+https://github.com/miurahr/aqtinstall.git"
 
 # Download prebuilt xwin binary (avoids long Rust/cargo compile times)
-XWIN_VER="0.6.7"
+XWIN_VER="0.10.0"
 XWIN_ARCH="x86_64-unknown-linux-musl"
 if [ ! -x "$TOOLS_VENV/bin/xwin" ]; then
   curl -fsSL "https://github.com/Jake-Shadle/xwin/releases/download/${XWIN_VER}/xwin-${XWIN_VER}-${XWIN_ARCH}.tar.gz" \
@@ -95,7 +95,7 @@ echo "=== 4. Downloading & Extracting MSVC CRT + Windows SDK to $XWIN_DIR ==="
 if [ ! -f "$XWIN_DIR/crt/include/type_traits" ] || [ ! -d "$XWIN_DIR/sdk" ]; then
   rm -rf "$XWIN_DIR" "$XWIN_CACHE_DIR"
   mkdir -p "$XWIN_DIR" "$XWIN_CACHE_DIR"
-  "$TOOLS_VENV/bin/xwin" --accept-license --cache-dir "$XWIN_CACHE_DIR" splat --output "$XWIN_DIR"
+  "$TOOLS_VENV/bin/xwin" --accept-license --sdk-version 10.0.22621 --cache-dir "$XWIN_CACHE_DIR" splat --output "$XWIN_DIR"
   rm -rf "$XWIN_CACHE_DIR"
 else
   echo "Skipping xwin splat ($XWIN_DIR already exists)."
