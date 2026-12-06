@@ -248,7 +248,7 @@ DbcEditor::DbcEditor(QWidget *parent) :
     ui->saveAsButton->setIcon(Utility::getIcon("icons/Save as-96.png"));
     ui->pdfButton->setIcon(Utility::getIcon("icons/Download-96.png"));
 #ifdef QT_NO_PRINTER
-    // QTextDocument::print is not available without printer support (iOS)
+    // The iOS build defines QT_NO_PRINTER (CMakeLists.txt), which hides QTextDocument::print
     ui->pdfButton->setVisible(false);
 #endif
     ui->msgAddButton->setIcon(Utility::getIcon("icons/Plus Math-96.png"));
