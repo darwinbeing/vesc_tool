@@ -169,6 +169,8 @@ public:
     Q_INVOKABLE void setAllowScreenRotation(bool allowScreenRotation);
     Q_INVOKABLE bool speedGaugeUseNegativeValues();
     Q_INVOKABLE void setSpeedGaugeUseNegativeValues(bool useNegativeValues);
+    Q_INVOKABLE int rtDataLayout();
+    Q_INVOKABLE void setRtDataLayout(int layout);
     Q_INVOKABLE bool askQmlLoad() const;
     Q_INVOKABLE void setAskQmlLoad(bool newAskQmlLoad);
 
@@ -295,6 +297,8 @@ public:
 
     Q_INVOKABLE bool showFwUpdateAvailable() const;
     Q_INVOKABLE void setShowFwUpdateAvailable(bool set);
+    Q_INVOKABLE bool wrapSubgroupTabs() const;
+    Q_INVOKABLE void setWrapSubgroupTabs(bool wrap);
 
     Q_INVOKABLE bool isBlockFwSwap() const;
     Q_INVOKABLE void setBlockFwSwap(bool newBlockFwSwap);
@@ -318,10 +322,12 @@ signals:
     void CANbusNewNode(int node);
     void CANbusInterfaceListUpdated();
     void useImperialUnitsChanged(bool useImperialUnits);
+    void rtDataLayoutChanged(int layout);
     void configurationChanged();
     void configurationBackupsChanged();
     void customConfigLoadDone();
     void qmlLoadDone();
+    void wrapSubgroupTabsChanged(bool wrap);
     void fwArchiveDlProgress(QString msg, double prog);
 
 public slots:
@@ -518,6 +524,7 @@ private:
     bool mLoadQmlUiOnConnect;
     bool mAllowScreenRotation;
     bool mSpeedGaugeUseNegativeValues;
+    int mRtDataLayout;
     bool mAskQmlLoad;
     bool mIgnoreCustomConfigs;
 

@@ -66,6 +66,7 @@ class DbcEditor : public QWidget
 public:
     explicit DbcEditor(QWidget *parent = nullptr);
     ~DbcEditor();
+    void open(const QString &fileName);
 
 signals:
     void canFrameTx(QByteArray data, quint32 id, bool isExtended);
@@ -82,6 +83,7 @@ private slots:
     void on_openButton_clicked();
     void on_saveButton_clicked();
     void on_saveAsButton_clicked();
+    void on_pdfButton_clicked();
     void on_filterEdit_textChanged(const QString &filter);
     void on_msgAddButton_clicked();
     void on_msgRemoveButton_clicked();
@@ -109,7 +111,7 @@ private:
 
     DbcMessage *currentMessage();
     DbcSignal *currentSignal();
-    void open(const QString &fileName);
+    QList<int> shownMessages() const;
     void save(const QString &fileName);
     void setChanged(bool changed);
     void setView(int view);
