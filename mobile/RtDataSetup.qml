@@ -157,79 +157,11 @@ Item {
                     anchors.centerIn:  parent
                     anchors.horizontalCenterOffset: -0.75*(gaugeSize)/2
                     anchors.verticalCenterOffset: 0.75*(gaugeSize)/2
-                    onClicked: {
-                        var impFact = VescIf.useImperialUnits() ? 0.621371192 : 1.0
-                        odometerBox.realValue = odometerValue*impFact/1000.0
-                        settingsDialog.open()
-                    }
+                    onClicked: settingsDialog.open()
 
-                    SheetDialog {
+                    RtDataSettings {
                         id: settingsDialog
-                        acceptText: qsTr("Apply")
-
-                        onOpened: {
-                            negSpeedBox.checked = VescIf.speedGaugeUseNegativeValues()
-                        }
-
-                        onAccepted: {
-                            VescIf.setSpeedGaugeUseNegativeValues(negSpeedBox.checked)
-                            mCommands.emitEmptySetupValues()
-                        }
-
-                        ColumnLayout {
-                            id: scrollColumn
-                            anchors.fill: parent
-
-                            ScrollView {
-                                Layout.fillWidth: true
-                                Layout.fillHeight: true
-                                clip: true
-                                contentWidth: parent.width
-
-                                ColumnLayout {
-                                    anchors.fill: parent
-                                    spacing: 10
-
-                                    GroupBox {
-                                        title: qsTr("Update Odometer")
-                                        Layout.fillWidth: true
-
-                                        RowLayout {
-                                            anchors.fill: parent
-
-                                            DoubleSpinBox {
-                                                id: odometerBox
-                                                decimals: 2
-                                                realFrom: 0.0
-                                                realTo: 20000000
-                                                Layout.fillWidth: true
-                                            }
-
-                                            Button {
-                                                text: "Set"
-
-                                                onClicked: {
-                                                    var impFact = VescIf.useImperialUnits() ? 0.621371192 : 1.0
-                                                    mCommands.setOdometer(Math.round(odometerBox.realValue*1000/impFact))
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    GroupBox {
-                                        title: qsTr("Settings")
-                                        Layout.fillWidth: true
-
-                                        CheckBox {
-                                            id: negSpeedBox
-                                            anchors.fill: parent
-                                            text: "Use Negative Speed"
-                                            checked: VescIf.speedGaugeUseNegativeValues()
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        odometerValue: rtData.odometerValue
                     }
                     background: Rectangle {
                         color: speedGauge.style.face0
