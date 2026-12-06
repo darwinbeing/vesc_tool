@@ -157,6 +157,8 @@ qt_add_executable(vesc_tool
     bleuart.cpp
     datatypes.cpp
     datatypes.h
+    dbcfile.cpp
+    dbcfile.h
     virtualvesc.cpp
     virtualvesc.h
     virtualvesclisp.cpp

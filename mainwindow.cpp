@@ -1008,6 +1008,10 @@ void MainWindow::dropEvent(QDropEvent *event)
                 showPage("QML Scripting");
                 event->acceptProposedAction();
             }
+        } else if (path.endsWith(".dbc", Qt::CaseInsensitive)) {
+            mPageCanAnalyzer->openDbc(path);
+            showPage("CAN Tools");
+            event->acceptProposedAction();
         }
     }
 }

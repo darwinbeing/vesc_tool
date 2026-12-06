@@ -1,5 +1,6 @@
 target_sources(vesc_tool PRIVATE
     canlistitem.cpp canlistitem.h
+    dbceditor.cpp dbceditor.h dbceditor.ui
     experimentplot.cpp experimentplot.h experimentplot.ui
     parameditbitfield.cpp parameditbitfield.h parameditbitfield.ui
     parameditbool.cpp parameditbool.h parameditbool.ui
