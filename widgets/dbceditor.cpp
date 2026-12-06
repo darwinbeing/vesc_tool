@@ -247,6 +247,10 @@ DbcEditor::DbcEditor(QWidget *parent) :
     ui->saveButton->setIcon(Utility::getIcon("icons/Save-96.png"));
     ui->saveAsButton->setIcon(Utility::getIcon("icons/Save as-96.png"));
     ui->pdfButton->setIcon(Utility::getIcon("icons/Download-96.png"));
+#ifdef QT_NO_PRINTER
+    // QTextDocument::print is not available without printer support (iOS)
+    ui->pdfButton->setVisible(false);
+#endif
     ui->msgAddButton->setIcon(Utility::getIcon("icons/Plus Math-96.png"));
     ui->sigAddButton->setIcon(Utility::getIcon("icons/Plus Math-96.png"));
     ui->msgRemoveButton->setIcon(Utility::getIcon("icons/Delete-96.png"));
@@ -546,6 +550,7 @@ void DbcEditor::on_saveAsButton_clicked()
 // A document about the messages that the filter shows
 void DbcEditor::on_pdfButton_clicked()
 {
+#ifndef QT_NO_PRINTER
     QFileInfo file(mFileName);
     QString title = mFileName.isEmpty() ? tr("CAN Messages") : file.completeBaseName();
     QString fileName = QFileDialog::getSaveFileName(this,
@@ -566,6 +571,7 @@ void DbcEditor::on_pdfButton_clicked()
     doc.setDefaultFont(QFont(font().family(), 9));
     doc.setHtml(mDbc.toHtml(shownMessages(), title));
     doc.print(&pdf);
+#endif
 }
 
 // A message is shown when the text is in its ID, name, sender or comment or in the name of one of its signals.
