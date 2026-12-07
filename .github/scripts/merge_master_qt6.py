@@ -328,8 +328,25 @@ def _code(line: str) -> str:
     return line.split("#", 1)[0]
 
 
+def _split_comment(line: str) -> tuple:
+    """(code, comment); the comment keeps the blanks before its '#'."""
+    code = _code(line)
+    if len(code) == len(line):
+        return line, ""
+    code = code.rstrip()
+    return code, line[len(code):]
+
+
 def _indent(line: str) -> str:
     return line[:len(line) - len(line.lstrip())]
+
+
+def _sub_token(token: str, new: str, code: str) -> str:
+    """Replace the whitespace-separated token in a line's code."""
+    out, n = re.subn(r"(?<=[\s(])" + re.escape(token) + r"(?=[\s)]|$)", new, code, count=1)
+    if n != 1:
+        raise RuntimeError(f"cannot find '{token}' in: {code}")
+    return out
 
 
 @dataclass(frozen=True)
@@ -342,10 +359,13 @@ class Block:
 
 class CMakeLists:
     def __init__(self, text: str):
-        self.lines = text.split("\n")
+        # A byte order mark (qmarkdowntextedit/CMakeLists.txt has one) would
+        # hide a list command on the first line.
+        self.bom = text.startswith("\ufeff")
+        self.lines = text[1 if self.bom else 0:].split("\n")
 
     def text(self) -> str:
-        return "\n".join(self.lines)
+        return ("\ufeff" if self.bom else "") + "\n".join(self.lines)
 
     def blocks(self) -> list:
         out, depth, i = [], 0, 0
@@ -363,7 +383,11 @@ class CMakeLists:
                 while ")" not in rest and j + 1 < len(self.lines):
                     j += 1
                     rest = _code(self.lines[j])
-                out.append(Block(kind, i, j, depth == 0))
+                args = " ".join(_code(l) for l in self.lines[i:j + 1])
+                args = args[args.index("(") + 1:].split()
+                # Only lists of the vesc_tool target (vt_add_qrc has no target).
+                if kind == "qrc" or args[:1] == ["vesc_tool"]:
+                    out.append(Block(kind, i, j, depth == 0))
                 i = j
             i += 1
         return out
@@ -405,22 +429,31 @@ class CMakeLists:
         return found
 
     def remove(self, path: str, kind: str) -> bool:
+        """Remove path from every top-level list; False if none lists it."""
+        removed = False
+        while self._remove_once(path, kind):
+            removed = True
+        return removed
+
+    def _remove_once(self, path: str, kind: str) -> bool:
         hit = self.find(path, kind)
         if not hit:
             return False
         b, idx = hit
+        code, comment = _split_comment(self.lines[idx])
         if self._is_token_line(b, idx):
             toks = self.tokens(b, idx)
             toks.remove(path)
             if toks:
-                self.lines[idx] = _indent(self.lines[idx]) + " ".join(toks)
+                self.lines[idx] = _indent(code) + " ".join(toks) + comment
+            elif comment:
+                self.lines[idx] = _indent(code) + comment.lstrip()
             else:
                 del self.lines[idx]
-        else:
-            line = re.sub(r"(?<=[\s(])" + re.escape(path) + r"(?=[\s)]|$)", "",
-                          self.lines[idx], count=1)
-            line = re.sub(r"(?<=\S)  +", " ", line)
-            self.lines[idx] = re.sub(r"\s+\)", ")", line)
+            return True
+        new = _sub_token(path, "", code)
+        new = re.sub(r"(?<=\S)  +", " ", _indent(code) + new.lstrip())
+        self.lines[idx] = re.sub(r"\s+\)", ")", new) + comment
         return True
 
     def insert(self, files: list, kind: str, anchor=None, same_group=False) -> bool:
@@ -431,16 +464,15 @@ class CMakeLists:
         hit = self.find(anchor, kind) if anchor else None
         if hit:
             b, idx = hit
+            code, comment = _split_comment(self.lines[idx])
             if not self._is_token_line(b, idx):
-                self.lines[idx] = re.sub(
-                    r"(?<=[\s(])" + re.escape(anchor) + r"(?=[\s)]|$)",
-                    lambda m: m.group(0) + " " + " ".join(files),
-                    self.lines[idx], count=1)
+                self.lines[idx] = _sub_token(anchor, anchor + " " + " ".join(files),
+                                             code) + comment
                 return True
-            ind = _indent(self.lines[idx])
+            ind = _indent(code)
             if len(self.tokens(b, idx)) > 1:
                 if same_group:
-                    self.lines[idx] = self.lines[idx].rstrip() + " " + " ".join(files)
+                    self.lines[idx] = code + " " + " ".join(files) + comment
                 else:
                     self.lines.insert(idx + 1, ind + " ".join(files))
                 return True
@@ -456,8 +488,10 @@ class CMakeLists:
             return False
         b = blocks[0]
         if b.start == b.end or self.tokens(b, b.end):
-            self.lines[b.end] = re.sub(r"\)(?=[^)]*$)", " " + " ".join(files) + ")",
-                                       self.lines[b.end].rstrip(), count=1)
+            code, comment = _split_comment(self.lines[b.end])
+            pos = code.rindex(")")
+            self.lines[b.end] = (code[:pos].rstrip() + " " + " ".join(files)
+                                 + code[pos:] + comment)
             return True
         prev = b.end - 1
         grouped = prev == b.start or len(self.tokens(b, prev)) > 1

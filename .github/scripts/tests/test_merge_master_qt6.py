@@ -300,6 +300,43 @@ class CMakeListsTest(unittest.TestCase):
         cm.remove("lzokay.hpp", "sources")
         self.assertEqual(cm.lines[0], "target_sources(vesc_tool PRIVATE)")
 
+    def test_byte_order_mark_is_kept_and_ignored(self):
+        # qmarkdowntextedit/CMakeLists.txt on qt6-port starts with one
+        cm = m.CMakeLists("\ufeff" + ONE_LINE)
+        self.assertEqual([b.kind for b in cm.blocks()], ["sources"])
+        self.assertTrue(cm.remove("lzokay.hpp", "sources"))
+        self.assertEqual(cm.text(), "\ufefftarget_sources(vesc_tool PRIVATE lzokay.cpp)\n")
+
+    def test_trailing_comments_stay_comments(self):
+        cm = m.CMakeLists(GROUPED.replace("    c.cpp c.h\n", "    c.cpp c.h  # legacy\n"))
+        cm.insert(["c.ui"], "sources", "c.h", same_group=True)
+        self.assertEqual(cm.lines[2], "    c.cpp c.h c.ui  # legacy")
+        cm.remove("c.cpp", "sources")
+        self.assertEqual(cm.lines[2], "    c.h c.ui  # legacy")
+        cm = m.CMakeLists("vt_add_qrc(qml.qrc)  # see vt_add_qrc()\n")
+        cm.insert(["y.qrc"], "qrc")
+        self.assertEqual(cm.lines[0], "vt_add_qrc(qml.qrc y.qrc)  # see vt_add_qrc()")
+
+    def test_list_closed_on_the_last_files_line(self):
+        cm = m.CMakeLists("target_sources(vesc_tool PRIVATE\n    a.cpp\n    b.cpp)\n")
+        self.assertEqual(cm.blocks(), [m.Block("sources", 0, 2, True)])
+        cm.insert(["c.cpp"], "sources")
+        self.assertEqual(cm.lines[2], "    b.cpp c.cpp)")
+        cm.remove("b.cpp", "sources")
+        self.assertEqual(cm.lines[2], "    c.cpp)")
+
+    def test_lists_of_other_targets_are_ignored(self):
+        cm = m.CMakeLists("target_sources(other PRIVATE x.cpp)\n" + GROUPED)
+        self.assertEqual([b.start for b in cm.blocks()], [1])
+        cm.insert(["z.cpp"], "sources")
+        self.assertEqual(cm.lines[0], "target_sources(other PRIVATE x.cpp)")
+        self.assertEqual(cm.lines[4:6], ["    z.cpp", ")"])
+
+    def test_remove_takes_the_file_out_of_every_top_level_list(self):
+        cm = m.CMakeLists(ONE_LINE + ONE_LINE)
+        self.assertTrue(cm.remove("lzokay.cpp", "sources"))
+        self.assertEqual(cm.text(), "target_sources(vesc_tool PRIVATE lzokay.hpp)\n" * 2)
+
     def test_lists_inside_if_are_not_edited(self):
         cm = m.CMakeLists(ROOT)
         self.assertIsNone(cm.find("win.cpp", "sources"))
