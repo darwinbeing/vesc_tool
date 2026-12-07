@@ -213,3 +213,95 @@ class CompareQmakeTest(unittest.TestCase):
     def test_comment_and_whitespace_changes_are_ignored(self):
         c = m.compare_qmake(self.PRI, "SOURCES += a.cpp\n", "# hi\nSOURCES  +=   a.cpp  # x\n")
         self.assertEqual((c.added, c.removed, c.manual), ([], [], []))
+
+
+GROUPED = d("""
+    target_sources(vesc_tool PRIVATE
+        a.cpp a.h a.ui
+        c.cpp c.h
+    )
+    target_include_directories(vesc_tool PRIVATE x)
+    """)
+ROOT = d("""
+    qt_add_executable(vesc_tool
+        main.cpp
+        datatypes.cpp
+        datatypes.h
+        virtualvesc.cpp
+    )
+    if(WIN32)
+        target_sources(vesc_tool PRIVATE win.cpp win.h)
+    endif()
+    vt_add_qrc(
+        res.qrc
+    )
+    """)
+ONE_LINE = "target_sources(vesc_tool PRIVATE lzokay.cpp lzokay.hpp)\n"
+
+
+class CMakeListsTest(unittest.TestCase):
+    def test_blocks(self):
+        self.assertEqual(m.CMakeLists(ROOT).blocks(), [
+            m.Block("sources", 0, 5, True), m.Block("sources", 7, 7, False),
+            m.Block("qrc", 9, 11, True)])
+
+    def test_insert_grouped_line_after_anchor(self):
+        cm = m.CMakeLists(GROUPED)
+        self.assertTrue(cm.insert(["b.cpp", "b.h"], "sources", "a.cpp"))
+        self.assertEqual(cm.lines[1:4], ["    a.cpp a.h a.ui", "    b.cpp b.h", "    c.cpp c.h"])
+
+    def test_insert_one_per_line_after_the_anchors_run(self):
+        cm = m.CMakeLists(ROOT)
+        cm.insert(["dbcfile.cpp", "dbcfile.h"], "sources", "datatypes.cpp")
+        self.assertEqual(cm.lines[2:7], ["    datatypes.cpp", "    datatypes.h",
+                                         "    dbcfile.cpp", "    dbcfile.h",
+                                         "    virtualvesc.cpp"])
+
+    def test_insert_into_the_same_group_appends(self):
+        cm = m.CMakeLists(GROUPED)
+        cm.insert(["c.ui"], "sources", "c.h", same_group=True)
+        self.assertEqual(cm.lines[2], "    c.cpp c.h c.ui")
+
+    def test_insert_without_anchor_goes_to_the_end_of_the_first_list(self):
+        cm = m.CMakeLists(GROUPED)
+        cm.insert(["z.cpp", "z.h"], "sources")
+        self.assertEqual(cm.lines[3:5], ["    z.cpp z.h", ")"])
+
+    def test_insert_into_a_one_line_list(self):
+        cm = m.CMakeLists(ONE_LINE)
+        cm.insert(["x.cpp"], "sources", "lzokay.hpp")
+        self.assertEqual(cm.lines[0], "target_sources(vesc_tool PRIVATE lzokay.cpp lzokay.hpp x.cpp)")
+        cm = m.CMakeLists(ONE_LINE)
+        cm.insert(["x.cpp"], "sources")
+        self.assertEqual(cm.lines[0], "target_sources(vesc_tool PRIVATE lzokay.cpp lzokay.hpp x.cpp)")
+
+    def test_insert_qrc(self):
+        cm = m.CMakeLists(ROOT)
+        cm.insert(["res_x.qrc"], "qrc", "res.qrc")
+        self.assertEqual(cm.lines[10:12], ["    res.qrc", "    res_x.qrc"])
+
+    def test_insert_without_a_list_fails(self):
+        self.assertFalse(m.CMakeLists("target_include_directories(vesc_tool PRIVATE x)\n")
+                         .insert(["x.h"], "sources"))
+
+    def test_remove(self):
+        cm = m.CMakeLists(GROUPED)
+        self.assertTrue(cm.remove("a.h", "sources"))
+        self.assertEqual(cm.lines[1], "    a.cpp a.ui")
+        cm.remove("c.cpp", "sources")
+        cm.remove("c.h", "sources")
+        self.assertEqual(cm.text(), GROUPED.replace("    a.cpp a.h a.ui\n", "    a.cpp a.ui\n")
+                         .replace("    c.cpp c.h\n", ""))
+
+    def test_remove_from_a_one_line_list(self):
+        cm = m.CMakeLists(ONE_LINE)
+        cm.remove("lzokay.cpp", "sources")
+        self.assertEqual(cm.lines[0], "target_sources(vesc_tool PRIVATE lzokay.hpp)")
+        cm.remove("lzokay.hpp", "sources")
+        self.assertEqual(cm.lines[0], "target_sources(vesc_tool PRIVATE)")
+
+    def test_lists_inside_if_are_not_edited(self):
+        cm = m.CMakeLists(ROOT)
+        self.assertIsNone(cm.find("win.cpp", "sources"))
+        self.assertIsNotNone(cm.find("win.cpp", "sources", top=False))
+        self.assertFalse(cm.remove("win.cpp", "sources"))

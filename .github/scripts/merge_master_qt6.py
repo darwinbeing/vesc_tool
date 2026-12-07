@@ -302,3 +302,166 @@ def compare_qmake(qmake: str, base_text: str, ref_text: str) -> FileChange:
         elif old != new:
             change.manual.append(f"{qmake}: {var} {old} -> {new} is not a plain value")
     return change
+
+
+# --- Editing CMakeLists.txt ---------------------------------------------------
+
+_LIST_RE = re.compile(r"^\s*(qt_add_executable|target_sources|vt_add_qrc)\s*\(")
+_NEST_OPEN_RE = re.compile(r"^\s*(if|foreach|while|function|macro|block)\s*\(", re.I)
+_NEST_CLOSE_RE = re.compile(
+    r"^\s*(endif|endforeach|endwhile|endfunction|endmacro|endblock)\s*\(", re.I)
+_KEYWORDS = {"vesc_tool", "PRIVATE", "PUBLIC", "INTERFACE"}
+_EXT_RANK = {".c": 0, ".cc": 0, ".cpp": 0, ".cxx": 0, ".m": 0, ".mm": 0,
+             ".h": 1, ".hh": 1, ".hpp": 1, ".ui": 2}
+
+
+def stem(path: str) -> str:
+    return posixpath.splitext(path)[0]
+
+
+def group_order(paths: list) -> list:
+    """.cpp before .h before .ui, like the existing CMake lists."""
+    return sorted(paths, key=lambda p: _EXT_RANK.get(posixpath.splitext(p)[1], 3))
+
+
+def _code(line: str) -> str:
+    return line.split("#", 1)[0]
+
+
+def _indent(line: str) -> str:
+    return line[:len(line) - len(line.lstrip())]
+
+
+@dataclass(frozen=True)
+class Block:
+    kind: str   # "sources" or "qrc"
+    start: int  # line of the command
+    end: int    # line of its closing parenthesis
+    top: bool   # not inside if()/foreach()/...
+
+
+class CMakeLists:
+    def __init__(self, text: str):
+        self.lines = text.split("\n")
+
+    def text(self) -> str:
+        return "\n".join(self.lines)
+
+    def blocks(self) -> list:
+        out, depth, i = [], 0, 0
+        while i < len(self.lines):
+            code = _code(self.lines[i])
+            if _NEST_CLOSE_RE.match(code):
+                depth -= 1
+            elif _NEST_OPEN_RE.match(code):
+                depth += 1
+            m = _LIST_RE.match(code)
+            if m:
+                kind = "qrc" if m.group(1) == "vt_add_qrc" else "sources"
+                j = i
+                rest = code[code.index("(") + 1:]
+                while ")" not in rest and j + 1 < len(self.lines):
+                    j += 1
+                    rest = _code(self.lines[j])
+                out.append(Block(kind, i, j, depth == 0))
+                i = j
+            i += 1
+        return out
+
+    def tokens(self, block: Block, idx: int) -> list:
+        code = _code(self.lines[idx])
+        if idx == block.start:
+            code = code[code.index("(") + 1:]
+        if idx == block.end and ")" in code:
+            code = code[:code.rindex(")")]
+        toks = code.split()
+        if idx == block.start and block.kind == "sources":
+            while toks and toks[0] in _KEYWORDS:
+                toks.pop(0)
+        return toks
+
+    def _is_token_line(self, block: Block, idx: int) -> bool:
+        return block.start < idx < block.end
+
+    def find(self, path: str, kind: str, top: bool = True):
+        """(block, line) listing path, in top-level lists or (top=False) in
+        lists inside if() and friends."""
+        for b in self.blocks():
+            if b.kind == kind and b.top == top:
+                for idx in range(b.start, b.end + 1):
+                    if path in self.tokens(b, idx):
+                        return b, idx
+        return None
+
+    def find_stem(self, s: str, kind: str):
+        """The last top-level token with this stem, or None."""
+        found = None
+        for b in self.blocks():
+            if b.kind == kind and b.top:
+                for idx in range(b.start, b.end + 1):
+                    for t in self.tokens(b, idx):
+                        if stem(t) == s:
+                            found = t
+        return found
+
+    def remove(self, path: str, kind: str) -> bool:
+        hit = self.find(path, kind)
+        if not hit:
+            return False
+        b, idx = hit
+        if self._is_token_line(b, idx):
+            toks = self.tokens(b, idx)
+            toks.remove(path)
+            if toks:
+                self.lines[idx] = _indent(self.lines[idx]) + " ".join(toks)
+            else:
+                del self.lines[idx]
+        else:
+            line = re.sub(r"(?<=[\s(])" + re.escape(path) + r"(?=[\s)]|$)", "",
+                          self.lines[idx], count=1)
+            line = re.sub(r"(?<=\S)  +", " ", line)
+            self.lines[idx] = re.sub(r"\s+\)", ")", line)
+        return True
+
+    def insert(self, files: list, kind: str, anchor=None, same_group=False) -> bool:
+        """Insert files after the line listing anchor (after the whole run of
+        one-per-line entries with the anchor's stem), or at the end of the
+        first top-level list without an anchor. same_group: the anchor shares
+        the files' stem, so a grouped line gets the files appended."""
+        hit = self.find(anchor, kind) if anchor else None
+        if hit:
+            b, idx = hit
+            if not self._is_token_line(b, idx):
+                self.lines[idx] = re.sub(
+                    r"(?<=[\s(])" + re.escape(anchor) + r"(?=[\s)]|$)",
+                    lambda m: m.group(0) + " " + " ".join(files),
+                    self.lines[idx], count=1)
+                return True
+            ind = _indent(self.lines[idx])
+            if len(self.tokens(b, idx)) > 1:
+                if same_group:
+                    self.lines[idx] = self.lines[idx].rstrip() + " " + " ".join(files)
+                else:
+                    self.lines.insert(idx + 1, ind + " ".join(files))
+                return True
+            s = stem(anchor)
+            while (idx + 1 < b.end and len(self.tokens(b, idx + 1)) == 1
+                   and stem(self.tokens(b, idx + 1)[0]) == s):
+                idx += 1
+            for k, f in enumerate(files):
+                self.lines.insert(idx + 1 + k, ind + f)
+            return True
+        blocks = [b for b in self.blocks() if b.kind == kind and b.top]
+        if not blocks:
+            return False
+        b = blocks[0]
+        if b.start == b.end or self.tokens(b, b.end):
+            self.lines[b.end] = re.sub(r"\)(?=[^)]*$)", " " + " ".join(files) + ")",
+                                       self.lines[b.end].rstrip(), count=1)
+            return True
+        prev = b.end - 1
+        grouped = prev == b.start or len(self.tokens(b, prev)) > 1
+        ind = _indent(self.lines[prev]) if prev > b.start else "    "
+        new = [ind + " ".join(files)] if grouped else [ind + f for f in files]
+        self.lines[b.end:b.end] = new
+        return True
