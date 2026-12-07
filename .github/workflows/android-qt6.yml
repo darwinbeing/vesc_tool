@@ -137,7 +137,10 @@ jobs:
           "$BT/apksigner" verify --print-certs "$APK"
           badging=$("$BT/aapt2" dump badging "$APK")
           echo "$badging" | grep -E "^package|sdkVersion|native-code"
-          echo "$badging" | grep -q "versionCode='222'"
+          # The multi-ABI APK carries the arm64 version code of the source.
+          want=$(sed -n 's/^ *set(VT_ANDROID_VERSION_ARM64 \([0-9][0-9]*\)).*/\1/p' CMakeLists.txt)
+          test -n "$want" || { echo "::error::no VT_ANDROID_VERSION_ARM64 in CMakeLists.txt"; exit 1; }
+          echo "$badging" | grep -q "versionCode='$want'" || { echo "::error::APK versionCode is not $want"; exit 1; }
           echo "$badging" | grep -q "native-code: 'arm64-v8a' 'armeabi-v7a'"
           # OpenSSL for Qt's TLS backend (cmake/VescToolAndroidOpenSSL.cmake).
           for abi in arm64-v8a armeabi-v7a; do
