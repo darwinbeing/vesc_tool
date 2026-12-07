@@ -285,7 +285,11 @@ MainWindow::MainWindow(QWidget *parent) :
     addDockWidget(Qt::RightDockWidgetArea, helpPanel);
     helpPanel->hide();
     helpPanel->toggleViewAction()->setObjectName("actionHelpPanel");
-    helpPanel->toggleViewAction()->setIcon(Utility::getIcon("icons/Help-96.png"));
+    // The key of the toolbar has a lamp, which is not for the menu
+    QIcon help(Utility::getIcon("icons/help_wide_off.png"));
+    help.addPixmap(Utility::getIcon("icons/help_wide_on.png"), QIcon::Normal, QIcon::On);
+    helpPanel->toggleViewAction()->setIcon(help);
+    helpPanel->toggleViewAction()->setIconVisibleInMenu(false);
     helpPanel->toggleViewAction()->setText(tr("Help Panel"));
     helpPanel->toggleViewAction()->setToolTip(tr("Show or hide the help panel"));
     ui->menuHelp->insertAction(ui->menuHelp->actions().first(), helpPanel->toggleViewAction());
@@ -964,6 +968,9 @@ bool MainWindow::updateCompact()
         QIcon can(compact ? QPixmap(Utility::getThemePath() + "icons/can_off.png") : Utility::getIcon("icons/can_off.png"));
         can.addPixmap(compact ? QPixmap(Utility::getThemePath() + "icons/can_on.png") : Utility::getIcon("icons/can_on.png"), QIcon::Normal, QIcon::On);
         ui->actionCanFwd->setIcon(can);
+        QIcon help(Utility::getIcon(compact ? "icons/help_off.png" : "icons/help_wide_off.png"));
+        help.addPixmap(Utility::getIcon(compact ? "icons/help_on.png" : "icons/help_wide_on.png"), QIcon::Normal, QIcon::On);
+        findChild<QAction*>("actionHelpPanel")->setIcon(help);
         QFontMetrics fm(font());
         int listWidth = fm.horizontalAdvance("Welcome & Wizards++++++++++++") * (compact ? 0.9 : 1.0);
         ui->pageList->setFixedWidth(listWidth);
@@ -1406,7 +1413,8 @@ void MainWindow::serialPortNotWritable(const QString &port)
 void MainWindow::valuesReceived(MC_VALUES values, unsigned int mask)
 {
     (void)mask;
-    ui->dispCurrent->setBraking(values.current_motor * values.duty_now < 0.0);
+    // The firmware gives the motor current as negative while the motor brakes, in either direction
+    ui->dispCurrent->setBraking(values.current_motor < 0.0);
     ui->dispCurrent->setVal(values.current_motor);
     ui->dispDuty->setVal(values.duty_now * 100.0);
 }
@@ -2293,6 +2301,7 @@ void MainWindow::reloadPages()
     ui->pageList->setMaximumWidth(width);
     ui->canList->setMinimumWidth(width);
     ui->canList->setMaximumWidth(width);
+    ui->searchEdit->setFixedWidth(width);
     ui->scanCanButton->setMaximumWidth(width);
 
     ui->pageList->setCurrentRow(0);
