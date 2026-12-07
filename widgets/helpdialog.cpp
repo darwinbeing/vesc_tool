@@ -23,6 +23,8 @@
 #include <QMessageBox>
 #include <QTextBlock>
 #include "utility.h"
+#include "helppanel.h"
+#include "vescinterface.h"
 
 HelpDialog::HelpDialog(QString title, QString text, QWidget *parent) :
     QDialog(parent),
@@ -53,19 +55,56 @@ HelpDialog::~HelpDialog()
     delete ui;
 }
 
+// Where the parameter is edited, such as App / ADC / General, as parameters of different apps have the same name
+static QString paramLocation(ConfigParams *params, const QString &name)
+{
+    QStringList path;
+    if (auto vesc = qobject_cast<VescInterface*>(params->parent())) {
+        if (params == vesc->mcConfig()) {
+            path << QObject::tr("Motor");
+        } else if (params == vesc->appConfig()) {
+            path << QObject::tr("App");
+        }
+    }
+
+    for (const auto &group: params->getGrouping()) {
+        for (const auto &subgroup: group.second) {
+            if (subgroup.second.contains(name)) {
+                return (path << group.first << subgroup.first).join(" / ");
+            }
+        }
+    }
+    return path.join(" / ");
+}
+
 void HelpDialog::showHelp(QWidget *parent, ConfigParams *params, QString name, bool modal)
 {
     ConfigParam *param = params->getParam(name);
 
     if (param) {
+        QString title = param->longName;
+        // The name of a parameter, not of a help text, which is in a config that is not serialized
+        if (!params->getSerializeOrder().isEmpty()) {
+            QString muted = Utility::getAppHexColor("mutedText");
+            title = QString("%1&nbsp;&nbsp;<span style=\"font-family:'Roboto Mono'; font-size:9pt; font-weight:400; color:%2\">%3</span>").
+                    arg(param->longName.toHtmlEscaped(), muted, name.toHtmlEscaped());
+
+            QString location = paramLocation(params, name);
+            if (!location.isEmpty()) {
+                title.prepend(QString("<span style=\"font-size:9pt; font-weight:400; color:%1\">%2</span><br>").
+                              arg(muted, location.toHtmlEscaped()));
+            }
+        }
+
+        if (HelpPanel *p = HelpPanel::find()) {
+            p->showText(title, param->description);
+            return;
+        }
+
         HelpDialog *h = new HelpDialog(param->longName,
                                        param->description,
                                        parent);
-        // The name of a parameter, not of a help text, which is in a config that is not serialized
-        if (!params->getSerializeOrder().isEmpty()) {
-            h->ui->titleLabel->setText(QString("%1&nbsp;&nbsp;<span style=\"font-family:'Roboto Mono'; font-size:9pt; font-weight:400; color:%2\">%3</span>").
-                                       arg(param->longName.toHtmlEscaped(), Utility::getAppHexColor("mutedText"), name.toHtmlEscaped()));
-        }
+        h->ui->titleLabel->setText(title);
         if (modal) {
             h->exec();
         } else {
@@ -80,12 +119,22 @@ void HelpDialog::showHelp(QWidget *parent, ConfigParams *params, QString name, b
 
 void HelpDialog::showHelp(QWidget *parent, QString title, QString text)
 {
+    if (HelpPanel *p = HelpPanel::find()) {
+        p->showText(title, text);
+        return;
+    }
+
     HelpDialog *h = new HelpDialog(title, text, parent);
     h->exec();
 }
 
 void HelpDialog::showHelpMonospace(QWidget *parent, QString title, QString text)
 {
+    if (HelpPanel *p = HelpPanel::find()) {
+        p->showText(title, text, true);
+        return;
+    }
+
     HelpDialog *h = new HelpDialog(title, text, parent);
     QFont font = QFont("DejaVu Sans Mono");
     h->setFont(font);
@@ -102,7 +151,7 @@ void HelpDialog::setReadingSpacing(QTextEdit *edit)
         if (b.text().isEmpty()) {
             f.setLineHeight(10, QTextBlockFormat::FixedHeight);
         } else {
-            f.setLineHeight(130, QTextBlockFormat::ProportionalHeight);
+            f.setLineHeight(112, QTextBlockFormat::ProportionalHeight);
         }
         if (b.textList()) {
             f.setTopMargin(2);
