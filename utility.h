@@ -120,6 +120,7 @@ public:
     Q_INVOKABLE static bool isBleScanEnabled();
     Q_INVOKABLE static QString strCrc32(QString str);
     Q_INVOKABLE static QString readInternalImuType(VescInterface *vesc);
+    static QString makeDir(QString path);
 
     static void llhToXyz(double lat, double lon, double height, double *x, double *y, double *z);
     static void xyzToLlh(double x, double y, double z, double *lat, double *lon, double *height);
@@ -153,6 +154,7 @@ public:
     static void setupThrottlePlot(QCustomPlot *plot);
     static void placeOnTabs(QTabWidget *tabs, QWidget *tools, QWidget *bottom = nullptr);
     static void drawSectionHeader(QPainter *painter, const QRect &rect, const QString &text);
+    static int sectionHeaderWidth(const QString &text);
     static void setStyleProperty(QWidget *widget, const char *name, const QVariant &value);
     static QPixmap tinted(QPixmap pm, const QColor &color);
     static void setUpWizardFrame(QWizard *wizard);

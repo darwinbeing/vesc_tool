@@ -1836,6 +1836,22 @@ QString Utility::strCrc32(QString str)
     return QString::number(crc);
 }
 
+QString Utility::makeDir(QString path)
+{
+    // A relative path is from the folder the tool was started in. That can be one that cannot
+    // be written, such as / when it is opened from Finder, then it goes in Documents/VESC Tool.
+    // An Android content:// folder is not relative, even if Qt says so.
+    QDir dir(path);
+    if (dir.exists() || dir.mkpath(".") || !dir.isRelative() || path.contains("://")) {
+        return path;
+    }
+
+    path = QDir::cleanPath(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) +
+                           "/VESC Tool/" + path);
+    QDir().mkpath(path);
+    return path;
+}
+
 QString Utility::readInternalImuType(VescInterface *vesc)
 {
     bool fwNew = vesc->getLastFwRxParams().major > 7;
@@ -2909,14 +2925,29 @@ void Utility::setToolDescription(VTextBrowser *edit, const QString &name)
 }
 
 // Title of a block in the desktop UI: blue capitals with a line that fades out to the right edge
-void Utility::drawSectionHeader(QPainter *painter, const QRect &rect, const QString &text)
+static QFont sectionHeaderFont()
 {
     QFont font("Exan");
     font.setPointSize(12);
     font.setLetterSpacing(QFont::AbsoluteSpacing, 2.0);
+    return font;
+}
 
+static QString sectionHeaderTitle(const QString &text)
+{
     // The capital K and X of the font read as H, and it has no hyphen
-    QString title = text.toUpper().replace('K', 'k').replace('X', 'x').replace('-', ' ').remove('&');
+    return text.toUpper().replace('K', 'k').replace('X', 'x').replace('-', ' ').remove('&');
+}
+
+int Utility::sectionHeaderWidth(const QString &text)
+{
+    return QFontMetrics(sectionHeaderFont()).horizontalAdvance(sectionHeaderTitle(text));
+}
+
+void Utility::drawSectionHeader(QPainter *painter, const QRect &rect, const QString &text)
+{
+    QFont font = sectionHeaderFont();
+    QString title = sectionHeaderTitle(text);
     QColor color = getAppQColor("lightAccent");
     int lineY = rect.center().y();
 

@@ -63,6 +63,7 @@
 #ifndef USE_MOBILE
 
 #include <QProxyStyle>
+#include <QCursor>
 #include <QHeaderView>
 #include <QtConcurrent/QtConcurrent>
 
@@ -88,9 +89,32 @@ public:
             // or fill of its own. Not the list of a completer: nothing fills it then, so the text behind shows through.
             widget->setWindowFlags(widget->windowFlags() | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
             widget->setAttribute(Qt::WA_TranslucentBackground);
+#ifdef Q_OS_MACOS
+            if (widget->inherits("QTipLabel")) {
+                widget->installEventFilter(this);
+            }
+#endif
         }
         QProxyStyle::polish(widget);
     }
+
+#ifdef Q_OS_MACOS
+    // Qt puts a tool tip the height of the cursor image below the pointer, and on macOS that image is a lot taller
+    // than the arrow in it. A tip under the pointer is moved up to just below the arrow, and one over it, at the
+    // bottom of the screen, down to just above it. A tip shown elsewhere, such as at the text cursor, is left alone.
+    bool eventFilter(QObject *watched, QEvent *event)
+    {
+        auto tip = static_cast<QWidget*>(watched);
+        QPoint p = QCursor::pos();
+        if (event->type() == QEvent::Move && (tip->x() == p.x() + 2 || tip->x() + tip->width() == p.x() - 2)) {
+            int y = tip->y() > p.y() ? p.y() + 22 : p.y() - 4 - tip->height();
+            if (tip->y() != y) {
+                tip->move(tip->x(), y);
+            }
+        }
+        return QProxyStyle::eventFilter(watched, event);
+    }
+#endif
 
     void drawPrimitive(PrimitiveElement element, const QStyleOption *option,
                        QPainter *painter, const QWidget *widget) const
@@ -98,6 +122,18 @@ public:
         if (element == QStyle::PE_FrameFocusRect) return;
 
         QProxyStyle::drawPrimitive(element, option, painter, widget);
+    }
+
+    // QGroupBox sizes for its title in its own font, which is narrower than the one of the header
+    QSize sizeFromContents(ContentsType type, const QStyleOption *option, const QSize &size, const QWidget *widget) const
+    {
+        QSize s = QProxyStyle::sizeFromContents(type, option, size, widget);
+        const QStyleOptionGroupBox *box = qstyleoption_cast<const QStyleOptionGroupBox*>(option);
+        if (type == CT_GroupBox && box && !box->text.isEmpty()) {
+            int labelLeft = (box->subControls & SC_GroupBoxCheckBox) ? 24 : 2;
+            s.setWidth(qMax(s.width(), labelLeft + Utility::sectionHeaderWidth(box->text) + 4));
+        }
+        return s;
     }
 
     QRect subControlRect(ComplexControl control, const QStyleOptionComplex *option,
@@ -1864,6 +1900,29 @@ int main(int argc, char *argv[])
             // warningEdge over cardBackground
             Utility::setAppQColor("accentEdge", isDark ? QColor(152,69,41) : QColor(235,152,123));
             Utility::setAppQColor("warningEdge", isDark ? QColor(82,65,41) : QColor(242,225,196));
+
+            // The colors of VESC Tool before the visual update: neutral greys and a blue accent
+            if (set.value("classicColors", false).toBool()) {
+                if (isDark) {
+                    Utility::setAppQColor("frameBackground", QColor(30,30,30));
+                    Utility::setAppQColor("wellBackground", QColor(36,36,36));
+                    Utility::setAppQColor("plotBackground", QColor(36,36,36));
+                    Utility::setAppQColor("darkBackground", QColor(40,40,40));
+                    Utility::setAppQColor("normalBackground", QColor(48,48,48));
+                    Utility::setAppQColor("cardBackground", QColor(48,48,48));
+                    Utility::setAppQColor("lightBackground", QColor(62,62,62));
+                    Utility::setAppQColor("raisedBackground", QColor(62,62,62));
+                    Utility::setAppQColor("lightestBackground", QColor(78,78,78));
+                    Utility::setAppQColor("lightText", QColor(230,230,230));
+                }
+                QColor accent = isDark ? QColor(0,161,221) : QColor(0,114,178);
+                Utility::setAppQColor("accent", accent);
+                Utility::setAppQColor("accentFill", QColor(0,107,153));
+                Utility::setAppQColor("accentDim", QColor(accent.red(), accent.green(), accent.blue(), 40));
+                Utility::setAppQColor("accentEdge", isDark ? QColor(28,116,149) : QColor(108,170,205));
+                Utility::setAppQColor("accentText", isDark ? QColor(92,200,240) : QColor(0,90,150));
+                qputenv("QT_QUICK_CONTROLS_MATERIAL_ACCENT", accent.name().toLatin1());
+            }
         }
         // The same for the lines of the style sheet. A border lies half on its own surface and half on the one
         // around it: line for a key or step on a card, a field on a card, a card on the page and the page on the
