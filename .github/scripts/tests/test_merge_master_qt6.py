@@ -369,6 +369,13 @@ class PortChangeTest(unittest.TestCase):
         m.port_change(change, m.CMakeLists("target_sources(other PRIVATE x.cpp)\n" + ROOT))
         self.assertIn("mentions it outside the lists", change.manual[0])
 
+    def test_removing_a_file_mentioned_after_a_directory_variable_is_manual(self):
+        change = m.compare_qmake("vesc_tool.pro", "SOURCES += x.cpp\n", "")
+        m.port_change(change, m.CMakeLists(
+            "set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/x.cpp PROPERTIES A B)\n"
+            + ROOT))
+        self.assertIn("mentions it outside the lists", change.manual[0])
+
     def test_version_set_must_match_once(self):
         change = m.compare_qmake("vesc_tool.pro", "VT_VERSION = 8.00\n", "VT_VERSION = 8.01\n")
         m.port_change(change, m.CMakeLists(ROOT))
@@ -390,7 +397,6 @@ class PortChangeTest(unittest.TestCase):
         cm = m.CMakeLists(GROUPED)
         m.port_change(change, cm)
         self.assertEqual(cm.lines[2], "    c.cpp c.h c.ui")
-
 
     def test_removal_kept_while_another_file_lists_it(self):
         # x.h moves from qmarkdowntextedit-sources.pri to -headers.pri, which
@@ -613,6 +619,22 @@ class MergeTest(unittest.TestCase):
         self.assertEqual(git(self.repo, "rev-parse", "HEAD"), head)
         self.assertEqual(git(self.repo, "status", "--porcelain", "--untracked-files=no"), "")
 
+    def test_runs_from_a_subdirectory(self):
+        self.upstream_adds_b()
+        self.on_qt6_port()
+        rc, out = run_main("-C", os.path.join(self.repo, "widgets"))
+        self.assertEqual(rc, 0, out)
+        self.assertIn("    b.cpp b.h\n", self.read("widgets/CMakeLists.txt"))
+
+    def test_commit_message_is_kept_verbatim(self):
+        self.upstream_adds_b()
+        self.on_qt6_port()
+        git(self.repo, "config", "commit.cleanup", "strip")
+        git(self.repo, "config", "core.commentChar", " ")
+        rc, out = run_main("-C", self.repo)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("    + b.cpp b.h", git(self.repo, "log", "-1", "--format=%B"))
+
     def test_tracked_changes_are_an_error(self):
         self.upstream_adds_b()
         self.on_qt6_port()
@@ -680,3 +702,4 @@ class ReplayTest(unittest.TestCase):
     def test_23764ac6_version_800(self):
         self.replay("23764ac6", 1, ["VT_VERSION 7.01 -> 8.00", "preferences.ui",
                                     "+DEFINES += SERIAL_FLASHER_INTERFACE_USB"])
+

@@ -503,7 +503,7 @@ class CMakeLists:
 
 def _mentioned(cm: CMakeLists, path: str) -> bool:
     """Whether path appears anywhere in the CMake code (outside comments)."""
-    pat = re.compile(r"(?<![\w./+-])" + re.escape(path) + r"(?![\w./+-])")
+    pat = re.compile(r"(?:(?<![\w./+-])|(?<=\}/))" + re.escape(path) + r"(?![\w./+-])")
     return any(pat.search(_code(line)) for line in cm.lines)
 
 
@@ -658,10 +658,10 @@ def merge(repo: Repo, ref: str, dry_run: bool, keep: bool) -> int:
     branch = repo.out("rev-parse", "--abbrev-ref", "HEAD")
     if branch == "HEAD":
         raise GitError("HEAD is detached; check out the branch to merge into")
-    if repo.out("status", "--porcelain", "--untracked-files=no"):
-        raise GitError("there are uncommitted changes to tracked files")
     if repo.ok("rev-parse", "-q", "--verify", "MERGE_HEAD"):
         raise GitError("a merge is already in progress")
+    if repo.out("status", "--porcelain", "--untracked-files=no"):
+        raise GitError("there are uncommitted changes to tracked files")
     ref_sha = repo.out("rev-parse", "--verify", f"{ref}^{{commit}}")
     head_sha = repo.out("rev-parse", "HEAD")
     report = Report(header=f"Merging {ref} ({ref_sha[:8]}) into {branch} ({head_sha[:8]})")
@@ -672,11 +672,9 @@ def merge(repo: Repo, ref: str, dry_run: bool, keep: bool) -> int:
     base = repo.out("merge-base", head_sha, ref_sha)
     count = repo.out("rev-list", "--count", f"{base}..{ref_sha}")
     report.header += f"\nIncoming commits: {base[:8]}..{ref_sha[:8]} ({count})"
-    changed = []
-    for line in repo.out("diff", "--no-renames", "--name-status", base, ref_sha,
-                         "--", "*.pro", "*.pri").splitlines():
-        status, path = line.split("\t", 1)
-        changed.append((status[0], path))
+    fields = repo.run("diff", "--no-renames", "--name-status", "-z", base, ref_sha,
+                      "--", "*.pro", "*.pri").stdout.split("\0")
+    changed = [(fields[i][0], fields[i + 1]) for i in range(0, len(fields) - 1, 2)]
 
     p = repo.run("merge", "--no-ff", "--no-commit", ref_sha, check=False)
     if not repo.ok("rev-parse", "-q", "--verify", "MERGE_HEAD"):
@@ -713,7 +711,8 @@ def _resolve(repo: Repo, report: Report, ref: str, branch: str, base: str,
             report.manual.append(f"{path}: a .pro/.pri file that is not in the "
                                  f"file table was {'added' if status == 'A' else 'changed'} upstream")
         elif status != "M":
-            report.manual.append(f"{path} was {'deleted' if status == 'D' else 'added'} upstream")
+            how = {"D": "deleted", "A": "added"}.get(status, f"changed (git status {status})")
+            report.manual.append(f"{path} was {how} upstream")
         elif path not in ported_conflicts:
             report.manual.append(f"{path} changed upstream but did not conflict; "
                                  f"is it still on {branch}?")
@@ -734,8 +733,9 @@ def _resolve(repo: Repo, report: Report, ref: str, branch: str, base: str,
             changes.append(change)
 
     def apply() -> None:
+        unmerged = repo.unmerged()
         for path, (old, cm) in cmakes.items():
-            if cm.text() != old:
+            if cm.text() != old and path not in unmerged:
                 with open(os.path.join(repo.path, path), "w", encoding="utf-8") as f:
                     f.write(cm.text())
                 repo.run("add", "--", path)
@@ -770,15 +770,17 @@ def _resolve(repo: Repo, report: Report, ref: str, branch: str, base: str,
     files = repo.run("diff", "--cached", "--name-only", "-z", "HEAD").stdout.split("\0")
     files = [f for f in files if f]
     if files:
-        g = repo.run("grep", "--cached", "-l", "-I", "-E", "^(<<<<<<<|>>>>>>>) ",
-                     "--", *files, check=False)
+        g = repo.run("--literal-pathspecs", "grep", "--cached", "-l", "-I", "-E",
+                     "^(<<<<<<<|>>>>>>>) ", "--", *files, check=False)
+        if g.returncode not in (0, 1):
+            raise GitError(f"git grep failed: {g.stderr.strip()}")
         if g.stdout.strip():
             raise GitError(f"conflict markers in: {g.stdout.split()}")
     name = ref[len("origin/"):] if ref.startswith("origin/") else ref
     message = f"Merge branch '{name}' into {branch}\n"
     if report.ported:
         message += "\nPorted to CMake by merge_master_qt6.py:\n" + report.ported_text() + "\n"
-    repo.run("commit", "-q", "-m", message)
+    repo.run("commit", "-q", "--cleanup=verbatim", "-m", message)
     report.footer.append(f"Committed {repo.out('rev-parse', '--short', 'HEAD')}.")
     report.emit()
     return 0
@@ -796,7 +798,8 @@ def main(argv=None) -> int:
                            "portable changes applied")
     args = ap.parse_args(argv)
     try:
-        return merge(Repo(args.repo), args.ref, args.dry_run, args.keep)
+        top = Repo(args.repo).out("rev-parse", "--show-toplevel")
+        return merge(Repo(top), args.ref, args.dry_run, args.keep)
     except GitError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
