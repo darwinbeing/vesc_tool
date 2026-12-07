@@ -342,3 +342,65 @@ class CMakeListsTest(unittest.TestCase):
         self.assertIsNone(cm.find("win.cpp", "sources"))
         self.assertIsNotNone(cm.find("win.cpp", "sources", top=False))
         self.assertFalse(cm.remove("win.cpp", "sources"))
+
+
+class PortChangeTest(unittest.TestCase):
+    def test_root_additions_removals_and_version(self):
+        base = "VT_VERSION = 8.00\nSOURCES += main.cpp datatypes.cpp virtualvesc.cpp\nHEADERS += datatypes.h\n"
+        ref = "VT_VERSION = 8.01\nSOURCES += main.cpp datatypes.cpp dbcfile.cpp\nHEADERS += datatypes.h dbcfile.h\n"
+        change = m.compare_qmake("vesc_tool.pro", base, ref)
+        cm = m.CMakeLists("set(VT_VERSION 8.00)\n" + ROOT)
+        notes = m.port_change(change, cm)
+        self.assertEqual(change.manual, [])
+        self.assertEqual(notes, ["- virtualvesc.cpp", "+ dbcfile.cpp dbcfile.h",
+                                 "VT_VERSION 8.00 -> 8.01"])
+        self.assertEqual(cm.text(), "set(VT_VERSION 8.01)\n" + ROOT.replace(
+            "    virtualvesc.cpp\n", "").replace(
+            "    datatypes.h\n", "    datatypes.h\n    dbcfile.cpp\n    dbcfile.h\n"))
+
+    def test_removing_an_unlisted_file_is_a_note(self):
+        change = m.compare_qmake("vesc_tool.pro", "HEADERS += main.h\n", "")
+        notes = m.port_change(change, m.CMakeLists(ROOT))
+        self.assertEqual((notes, change.manual),
+                         (["- main.h (not listed in CMake, nothing to remove)"], []))
+
+    def test_removing_a_file_mentioned_elsewhere_is_manual(self):
+        change = m.compare_qmake("vesc_tool.pro", "SOURCES += x.cpp\n", "")
+        m.port_change(change, m.CMakeLists("target_sources(other PRIVATE x.cpp)\n" + ROOT))
+        self.assertIn("mentions it outside the lists", change.manual[0])
+
+    def test_version_set_must_match_once(self):
+        change = m.compare_qmake("vesc_tool.pro", "VT_VERSION = 8.00\n", "VT_VERSION = 8.01\n")
+        m.port_change(change, m.CMakeLists(ROOT))
+        self.assertIn("matches 0 times", change.manual[0])
+
+    def test_file_listed_inside_if_is_manual(self):
+        change = m.compare_qmake("vesc_tool.pro", "", "SOURCES += win.cpp\n")
+        m.port_change(change, m.CMakeLists(ROOT))
+        self.assertIn("inside if()", change.manual[0])
+
+    def test_no_list_to_add_to_is_manual(self):
+        change = m.compare_qmake("maddy/maddy.pri", "", "HEADERS += $$PWD/x.h\n")
+        m.port_change(change, m.CMakeLists("target_include_directories(vesc_tool PRIVATE x)\n"))
+        self.assertIn("no top-level list", change.manual[0])
+
+    def test_group_partly_listed_is_completed_on_its_line(self):
+        change = m.compare_qmake("widgets/widgets.pri", "SOURCES += $$PWD/c.cpp\n",
+                                 "SOURCES += $$PWD/c.cpp\nFORMS += $$PWD/c.ui\n")
+        cm = m.CMakeLists(GROUPED)
+        m.port_change(change, cm)
+        self.assertEqual(cm.lines[2], "    c.cpp c.h c.ui")
+
+
+    def test_removal_kept_while_another_file_lists_it(self):
+        # x.h moves from qmarkdowntextedit-sources.pri to -headers.pri, which
+        # share one CMake file
+        change = m.compare_qmake("qmarkdowntextedit/qmarkdowntextedit-sources.pri",
+                                 "SOURCES += $$PWD/a.cpp\nHEADERS += $$PWD/x.h\n",
+                                 "SOURCES += $$PWD/a.cpp\n")
+        text = "target_sources(vesc_tool PRIVATE\n    a.cpp\n    x.h\n)\n"
+        cm = m.CMakeLists(text)
+        notes = m.port_change(change, cm, still_listed={"x.h"})
+        self.assertEqual(cm.text(), text)
+        self.assertEqual(notes, ["- x.h (kept: another file for "
+                                 "qmarkdowntextedit/CMakeLists.txt lists it)"])

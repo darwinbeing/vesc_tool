@@ -499,3 +499,71 @@ class CMakeLists:
         new = [ind + " ".join(files)] if grouped else [ind + f for f in files]
         self.lines[b.end:b.end] = new
         return True
+
+
+def _mentioned(cm: CMakeLists, path: str) -> bool:
+    """Whether path appears anywhere in the CMake code (outside comments)."""
+    pat = re.compile(r"(?<![\w./+-])" + re.escape(path) + r"(?![\w./+-])")
+    return any(pat.search(_code(line)) for line in cm.lines)
+
+
+def port_change(change: FileChange, cm: CMakeLists, still_listed=frozenset()) -> list:
+    """Apply a FileChange to the CMake file; returns report lines. Problems
+    are appended to change.manual. still_listed: paths that another qmake
+    file of the same CMake file still lists, which therefore stay."""
+    notes, removed = [], collections.OrderedDict()
+    for var, path in change.removed:
+        kind = "qrc" if var == "RESOURCES" else "sources"
+        if path in still_listed:
+            notes.append(f"- {path} (kept: another file for {change.cmake} lists it)")
+        elif cm.remove(path, kind):
+            removed.setdefault(stem(path), []).append(path)
+        elif cm.find(path, kind, top=False):
+            change.manual.append(f"{change.qmake}: {path} was removed upstream; "
+                                 f"{change.cmake} lists it inside if(), remove it by hand")
+        elif _mentioned(cm, path):
+            change.manual.append(f"{change.qmake}: {path} was removed upstream; "
+                                 f"{change.cmake} mentions it outside the lists this "
+                                 f"script edits, remove it by hand")
+        else:
+            notes.append(f"- {path} (not listed in CMake, nothing to remove)")
+    notes = [f"- {' '.join(group_order(ps))}" for ps in removed.values()] + notes
+
+    groups = collections.OrderedDict()
+    for var, path in change.added:
+        kind = "qrc" if var == "RESOURCES" else "sources"
+        groups.setdefault((kind, stem(path)), []).append((var, path))
+    for (kind, s), members in groups.items():
+        paths = [p for _, p in members]
+        if any(cm.find(p, kind, top=False) for p in paths):
+            change.manual.append(f"{change.qmake}: {' '.join(paths)} added upstream; "
+                                 f"{change.cmake} lists it inside if(), add it by hand")
+            continue
+        missing = group_order([p for p in paths if not cm.find(p, kind)])
+        if not missing:
+            continue
+        existing = cm.find_stem(s, kind)
+        if existing:
+            ok = cm.insert(missing, kind, existing, same_group=True)
+        else:
+            var, first = min(members, key=lambda m: FILE_VARS.index(m[0]))
+            order = change.lists.get(var, [])
+            pos = order.index(first) if first in order else len(order)
+            anchor = next((p for p in reversed(order[:pos]) if cm.find(p, kind)), None)
+            ok = cm.insert(missing, kind, anchor)
+        if ok:
+            notes.append("+ " + " ".join(missing))
+        else:
+            change.manual.append(f"{change.qmake}: {' '.join(missing)} added upstream; "
+                                 f"{change.cmake} has no top-level list to add it to")
+
+    for var, old, new in change.versions:
+        pat = re.compile(r"set\(\s*" + var + r"\s+" + re.escape(old) + r"\s*\)")
+        hits = [i for i, l in enumerate(cm.lines) if pat.search(_code(l))]
+        if len(hits) != 1:
+            change.manual.append(f"{change.qmake}: {var} {old} -> {new}, but "
+                                 f"set({var} {old}) matches {len(hits)} times in {change.cmake}")
+            continue
+        cm.lines[hits[0]] = pat.sub(f"set({var} {new})", cm.lines[hits[0]], count=1)
+        notes.append(f"{var} {old} -> {new}")
+    return notes
