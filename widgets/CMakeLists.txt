@@ -10,6 +10,8 @@ target_sources(vesc_tool PRIVATE
     displaybar.cpp displaybar.h
     displaypercentage.cpp displaypercentage.h
     helpdialog.cpp helpdialog.h helpdialog.ui
+    helppanel.cpp helppanel.h
+    knowledgebase.cpp knowledgebase.h
     mrichtextedit.cpp mrichtextedit.h mrichtextedit.ui
     mtextedit.cpp mtextedit.h
     pagelistitem.cpp pagelistitem.h
