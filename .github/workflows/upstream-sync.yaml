@@ -157,7 +157,7 @@ jobs:
           if git fetch -q origin "+refs/heads/$STAGING:refs/remotes/origin/$STAGING" 2>/dev/null; then
             PARENTS=$(git rev-list --parents -n 1 "origin/$STAGING" | cut -d' ' -f2-)
             if [ "$PARENTS" = "$HEAD_SHA $MASTER" ]; then
-              echo "This merge ($TARGET $HEAD_SHA + master $MASTER) was tried before and not published, see the earlier failed run. Delete the branch $STAGING to try it again." | tee -a "$GITHUB_STEP_SUMMARY"
+              echo "This merge ($TARGET $HEAD_SHA + master $MASTER) was tried before and not published, see the earlier failed run. If its build failed for an outside reason (e.g. no runner), re-run that run's failed jobs; to merge again from scratch, delete the branch $STAGING." | tee -a "$GITHUB_STEP_SUMMARY"
               exit 1
             fi
           fi
@@ -172,6 +172,9 @@ jobs:
     name: Build-qt6
     needs: merge
     if: needs.merge.outputs.sha != ''
+    # It builds upstream code; it needs no write access.
+    permissions:
+      contents: read
     uses: ./.github/workflows/build-qt6.yml
     with:
       vt_ver: ${{ needs.merge.outputs.sha }}
@@ -191,7 +194,7 @@ jobs:
           # force=false: GitHub refuses anything but a fast-forward.
           if ! gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/$TARGET" \
                 -f sha="$SHA" -F force=false > /dev/null; then
-            echo "Could not fast-forward $TARGET to $SHA. Either $TARGET moved during the build (the next run merges again) or the merge changes .github/workflows/, which GITHUB_TOKEN may not push." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "Could not fast-forward $TARGET to $SHA (see the API error above): $TARGET moved during the build (the next run merges again), the merge changes .github/workflows/ (which GITHUB_TOKEN may not push), or a branch protection rule refused it." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
           echo "$TARGET fast-forwarded to $SHA." | tee -a "$GITHUB_STEP_SUMMARY"

@@ -604,6 +604,7 @@ class MergeTest(unittest.TestCase):
         tip = git(self.repo, "rev-parse", "master")[:8]
         self.assertIn(f"Incoming commits: {base}..{tip} (1)", out)
         self.assertIn("merge_master_qt6.py --keep", out)
+        self.assertIn("gh workflow run createRelease.yml", out)
         with open(summary) as f:
             self.assertIn(f"Incoming commits: {base}..{tip} (1)", f.read())
 

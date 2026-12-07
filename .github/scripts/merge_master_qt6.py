@@ -654,6 +654,12 @@ class Report:
 
 # --- Main -----------------------------------------------------------------------
 
+# The daily run only releases merges it made itself.
+_HAND_MERGE_RELEASE = [
+    "After building and pushing a merge finished by hand, start the release yourself:",
+    "  gh workflow run createRelease.yml --repo darwinbeing/vesc_tool --ref ci"]
+
+
 def merge(repo: Repo, ref: str, dry_run: bool, keep: bool) -> int:
     branch = repo.out("rev-parse", "--abbrev-ref", "HEAD")
     if branch == "HEAD":
@@ -748,13 +754,14 @@ def _resolve(repo: Repo, report: Report, ref: str, branch: str, base: str,
             apply()
             report.footer.append("The merge is left in progress with the portable "
                                  "changes applied; resolve the rest and commit.")
+            report.footer += _HAND_MERGE_RELEASE
         else:
             repo.run("merge", "--abort")
             report.footer += [
                 "The merge was aborted. To finish it by hand in a qt6-port checkout:",
                 "  git checkout qt6-port && git pull --ff-only",
                 "  python3 ../vesc_tool-ci/.github/scripts/merge_master_qt6.py --keep",
-                "  (resolve what is listed above, then git commit)"]
+                "  (resolve what is listed above, then git commit)"] + _HAND_MERGE_RELEASE
         report.emit()
         return 1
     if dry_run:
