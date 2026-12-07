@@ -567,3 +567,229 @@ def port_change(change: FileChange, cm: CMakeLists, still_listed=frozenset()) ->
         cm.lines[hits[0]] = pat.sub(f"set({var} {new})", cm.lines[hits[0]], count=1)
         notes.append(f"{var} {old} -> {new}")
     return notes
+
+
+# --- Git ------------------------------------------------------------------------
+
+class GitError(Exception):
+    pass
+
+
+class Repo:
+    def __init__(self, path: str):
+        self.path = path
+
+    def run(self, *args, check=True) -> subprocess.CompletedProcess:
+        p = subprocess.run(["git", "-C", self.path, *args], capture_output=True,
+                           text=True, encoding="utf-8", errors="replace")
+        if check and p.returncode != 0:
+            raise GitError(f"git {' '.join(args)}: {p.stderr.strip() or p.stdout.strip()}")
+        return p
+
+    def out(self, *args) -> str:
+        return self.run(*args).stdout.strip()
+
+    def ok(self, *args) -> bool:
+        return self.run(*args, check=False).returncode == 0
+
+    def show(self, rev: str, path: str) -> str:
+        return self.run("show", f"{rev}:{path}").stdout
+
+    def unmerged(self) -> dict:
+        """path -> set of index stages (1 base, 2 ours, 3 theirs)."""
+        stages = collections.defaultdict(set)
+        for entry in self.run("ls-files", "-u", "-z").stdout.split("\0"):
+            if entry:
+                meta, path = entry.split("\t", 1)
+                stages[path].add(int(meta.split()[2]))
+        return dict(stages)
+
+
+def _describe_stages(stages: set, branch: str) -> str:
+    return {
+        frozenset({1, 2, 3}): "both modified",
+        frozenset({2, 3}): "both added",
+        frozenset({1, 3}): f"deleted on {branch}, modified upstream",
+        frozenset({1, 2}): f"modified on {branch}, deleted upstream",
+    }.get(frozenset(stages), f"index stages {sorted(stages)}")
+
+
+# --- Report ---------------------------------------------------------------------
+
+@dataclass
+class Report:
+    header: str = ""
+    ported: dict = field(default_factory=dict)  # "a.pri -> b/CMakeLists.txt" -> lines
+    manual: list = field(default_factory=list)
+    footer: list = field(default_factory=list)
+
+    def ported_text(self) -> str:
+        out = []
+        for key, lines in self.ported.items():
+            out.append(f"  {key}")
+            out += [f"    {l}" for l in lines] or ["    (nothing to port)"]
+        return "\n".join(out)
+
+    def text(self) -> str:
+        out = [self.header]
+        if self.ported:
+            out += ["Ported to CMake:", self.ported_text()]
+        if self.manual:
+            out.append("Manual work needed:")
+            for item in self.manual:
+                first, *more = item.split("\n")
+                out.append(f"  - {first}")
+                out += [f"  {l}" for l in more]
+        out += self.footer
+        return "\n".join(out)
+
+    def emit(self) -> None:
+        text = self.text()
+        print(text)
+        summary = os.environ.get("GITHUB_STEP_SUMMARY")
+        if summary:
+            with open(summary, "a", encoding="utf-8") as f:
+                f.write(f"### merge_master_qt6.py\n\n```text\n{text}\n```\n")
+
+
+# --- Main -----------------------------------------------------------------------
+
+def merge(repo: Repo, ref: str, dry_run: bool, keep: bool) -> int:
+    branch = repo.out("rev-parse", "--abbrev-ref", "HEAD")
+    if branch == "HEAD":
+        raise GitError("HEAD is detached; check out the branch to merge into")
+    if repo.out("status", "--porcelain", "--untracked-files=no"):
+        raise GitError("there are uncommitted changes to tracked files")
+    if repo.ok("rev-parse", "-q", "--verify", "MERGE_HEAD"):
+        raise GitError("a merge is already in progress")
+    ref_sha = repo.out("rev-parse", "--verify", f"{ref}^{{commit}}")
+    head_sha = repo.out("rev-parse", "HEAD")
+    report = Report(header=f"Merging {ref} ({ref_sha[:8]}) into {branch} ({head_sha[:8]})")
+    if repo.ok("merge-base", "--is-ancestor", ref_sha, head_sha):
+        report.header += ": nothing to merge"
+        report.emit()
+        return 0
+    base = repo.out("merge-base", head_sha, ref_sha)
+    changed = []
+    for line in repo.out("diff", "--no-renames", "--name-status", base, ref_sha,
+                         "--", "*.pro", "*.pri").splitlines():
+        status, path = line.split("\t", 1)
+        changed.append((status[0], path))
+
+    p = repo.run("merge", "--no-ff", "--no-commit", ref_sha, check=False)
+    if not repo.ok("rev-parse", "-q", "--verify", "MERGE_HEAD"):
+        raise GitError(f"git merge failed: {p.stderr.strip() or p.stdout.strip()}")
+
+    ported_conflicts = set()
+    for path, stages in sorted(repo.unmerged().items()):
+        if path in PORTED and stages == {1, 3}:
+            ported_conflicts.add(path)
+        else:
+            report.manual.append(
+                f"code conflict ({_describe_stages(stages, branch)}): {path}")
+
+    cmakes, changes = {}, []
+    for status, path in changed:
+        if path in IGNORED:
+            continue
+        if path in MIRRORED:
+            report.manual.append(f"{path} changed upstream; CMakeLists.txt mirrors "
+                                 f"it by hand, port the change yourself")
+        elif path not in PORTED:
+            report.manual.append(f"{path}: a .pro/.pri file that is not in the "
+                                 f"file table was {'added' if status == 'A' else 'changed'} upstream")
+        elif status != "M":
+            report.manual.append(f"{path} was {'deleted' if status == 'D' else 'added'} upstream")
+        elif path not in ported_conflicts:
+            report.manual.append(f"{path} changed upstream but did not conflict; "
+                                 f"is it still on {branch}?")
+        else:
+            change = compare_qmake(path, repo.show(base, path), repo.show(ref_sha, path))
+            if change.cmake not in cmakes:
+                with open(os.path.join(repo.path, change.cmake), encoding="utf-8") as f:
+                    text = f.read()
+                cmakes[change.cmake] = (text, CMakeLists(text))
+            still = set()
+            for other, cmake in PORTED.items():
+                if (cmake == change.cmake and other != path
+                        and repo.ok("cat-file", "-e", f"{ref_sha}:{other}")):
+                    still |= listed_paths(other, repo.show(ref_sha, other))
+            notes = port_change(change, cmakes[change.cmake][1], still)
+            report.ported[f"{path} -> {change.cmake}"] = notes
+            report.manual += change.manual
+            changes.append(change)
+
+    def apply() -> None:
+        for path, (old, cm) in cmakes.items():
+            if cm.text() != old:
+                with open(os.path.join(repo.path, path), "w", encoding="utf-8") as f:
+                    f.write(cm.text())
+                repo.run("add", "--", path)
+        for change in changes:
+            if not change.manual:
+                repo.run("rm", "-q", "--", change.qmake)
+
+    if report.manual:
+        if keep and not dry_run:
+            apply()
+            report.footer.append("The merge is left in progress with the portable "
+                                 "changes applied; resolve the rest and commit.")
+        else:
+            repo.run("merge", "--abort")
+            report.footer += [
+                "The merge was aborted. To finish it by hand in a qt6-port checkout:",
+                "  git checkout qt6-port && git pull --ff-only",
+                "  python3 ../vesc_tool-ci/.github/scripts/merge_master_qt6.py --keep",
+                "  (resolve what is listed above, then git commit)"]
+        report.emit()
+        return 1
+    if dry_run:
+        repo.run("merge", "--abort")
+        report.footer.append("Dry run: the merge was aborted.")
+        report.emit()
+        return 0
+
+    apply()
+    left = repo.unmerged()
+    if left:
+        raise GitError(f"still unmerged: {', '.join(sorted(left))}")
+    files = repo.run("diff", "--cached", "--name-only", "-z", "HEAD").stdout.split("\0")
+    files = [f for f in files if f]
+    if files:
+        g = repo.run("grep", "--cached", "-l", "-I", "-E", "^(<<<<<<<|>>>>>>>) ",
+                     "--", *files, check=False)
+        if g.stdout.strip():
+            raise GitError(f"conflict markers in: {g.stdout.split()}")
+    name = ref[len("origin/"):] if ref.startswith("origin/") else ref
+    message = f"Merge branch '{name}' into {branch}\n"
+    if report.ported:
+        message += "\nPorted to CMake by merge_master_qt6.py:\n" + report.ported_text() + "\n"
+    repo.run("commit", "-q", "-m", message)
+    report.footer.append(f"Committed {repo.out('rev-parse', '--short', 'HEAD')}.")
+    report.emit()
+    return 0
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("-C", dest="repo", default=".", help="repository (default: .)")
+    ap.add_argument("--ref", default="master", help="what to merge (default: master)")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--dry-run", action="store_true",
+                      help="print the plan and abort the merge")
+    mode.add_argument("--keep", action="store_true",
+                      help="on manual work, keep the merge in progress with the "
+                           "portable changes applied")
+    args = ap.parse_args(argv)
+    try:
+        return merge(Repo(args.repo), args.ref, args.dry_run, args.keep)
+    except GitError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    except Exception:  # exit code 2 for every unexpected failure, see the docstring
+        traceback.print_exc()
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

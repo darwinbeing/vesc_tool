@@ -404,3 +404,169 @@ class PortChangeTest(unittest.TestCase):
         self.assertEqual(cm.text(), text)
         self.assertEqual(notes, ["- x.h (kept: another file for "
                                  "qmarkdowntextedit/CMakeLists.txt lists it)"])
+
+
+class MergeTest(unittest.TestCase):
+    """End-to-end runs of the script on a small repository: master holds
+    widgets/widgets.pri, qt6-port replaced it with widgets/CMakeLists.txt."""
+
+    def setUp(self):
+        self.repo = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.repo)
+        git(self.repo, "init", "-q", "-b", "master")
+        self.write("widgets/widgets.pri", "SOURCES += \\\n    $$PWD/a.cpp\nHEADERS += \\\n    $$PWD/a.h\n")
+        self.write("lispBM/lispbm.pri", "SOURCES += $$PWD/vl_node0.c\n")
+        self.write("main.cpp", "int main() {}\n")
+        self.commit("base")
+        git(self.repo, "checkout", "-q", "-b", "qt6-port")
+        git(self.repo, "rm", "-q", "widgets/widgets.pri")
+        self.write("widgets/CMakeLists.txt", "target_sources(vesc_tool PRIVATE\n    a.cpp a.h\n)\n")
+        self.commit("CMake")
+        git(self.repo, "checkout", "-q", "master")
+
+    def write(self, path, text):
+        full = os.path.join(self.repo, path)
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "w") as f:
+            f.write(text)
+
+    def read(self, path):
+        with open(os.path.join(self.repo, path)) as f:
+            return f.read()
+
+    def commit(self, msg):
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", msg)
+
+    def upstream_adds_b(self):
+        self.write("widgets/widgets.pri", "SOURCES += \\\n    $$PWD/a.cpp \\\n    $$PWD/b.cpp\n"
+                                          "HEADERS += \\\n    $$PWD/a.h \\\n    $$PWD/b.h\n")
+        self.commit("add b")
+
+    def on_qt6_port(self):
+        git(self.repo, "checkout", "-q", "qt6-port")
+        return git(self.repo, "rev-parse", "HEAD")
+
+    def merge_in_progress(self):
+        return git(self.repo, "rev-parse", "-q", "--verify", "MERGE_HEAD", check=False) != ""
+
+    def test_nothing_to_merge(self):
+        head = self.on_qt6_port()
+        rc, out = run_main("-C", self.repo)
+        self.assertEqual(rc, 0)
+        self.assertIn("nothing to merge", out)
+        self.assertEqual(git(self.repo, "rev-parse", "HEAD"), head)
+
+    def test_ports_an_added_file_and_commits(self):
+        self.upstream_adds_b()
+        head = self.on_qt6_port()
+        rc, out = run_main("-C", self.repo)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.read("widgets/CMakeLists.txt"),
+                         "target_sources(vesc_tool PRIVATE\n    a.cpp a.h\n    b.cpp b.h\n)\n")
+        self.assertFalse(os.path.exists(os.path.join(self.repo, "widgets/widgets.pri")))
+        self.assertEqual(git(self.repo, "rev-parse", "HEAD^1"), head)
+        self.assertEqual(git(self.repo, "rev-parse", "HEAD^2"), git(self.repo, "rev-parse", "master"))
+        self.assertEqual(git(self.repo, "log", "-1", "--format=%B"), d("""
+            Merge branch 'master' into qt6-port
+
+            Ported to CMake by merge_master_qt6.py:
+              widgets/widgets.pri -> widgets/CMakeLists.txt
+                + b.cpp b.h
+            """).rstrip("\n"))
+        self.assertEqual(git(self.repo, "status", "--porcelain", "--untracked-files=no"), "")
+
+    def test_code_conflict_aborts(self):
+        self.upstream_adds_b()
+        self.write("main.cpp", "int main() { return 1; }\n")
+        self.commit("upstream main")
+        head = self.on_qt6_port()
+        self.write("main.cpp", "int main() { return 2; }\n")
+        self.commit("qt6 main")
+        head = git(self.repo, "rev-parse", "HEAD")
+        rc, out = run_main("-C", self.repo)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("code conflict (both modified): main.cpp", out)
+        self.assertIn("+ b.cpp b.h", out)  # the portable part is still reported
+        self.assertFalse(self.merge_in_progress())
+        self.assertEqual(git(self.repo, "rev-parse", "HEAD"), head)
+        self.assertEqual(git(self.repo, "status", "--porcelain", "--untracked-files=no"), "")
+
+    def test_unportable_change_aborts(self):
+        self.write("widgets/widgets.pri", self.read("widgets/widgets.pri") + "DEFINES += X\n")
+        self.commit("define")
+        self.on_qt6_port()
+        rc, out = run_main("-C", self.repo)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("+DEFINES += X", out)
+        self.assertFalse(self.merge_in_progress())
+
+    def test_mirrored_file_change_is_manual(self):
+        self.write("lispBM/lispbm.pri", "SOURCES += $$PWD/vl_node0.c $$PWD/vl_node1.c\n")
+        self.commit("lispbm")
+        self.on_qt6_port()
+        rc, out = run_main("-C", self.repo)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("lispBM/lispbm.pri changed upstream", out)
+
+    def test_file_moved_between_pri_files_of_one_cmake_file_stays(self):
+        q = "qmarkdowntextedit/qmarkdowntextedit-"
+        self.write(q + "headers.pri", "HEADERS += $$PWD/a.h\n")
+        self.write(q + "sources.pri", "SOURCES += $$PWD/a.cpp\nHEADERS += $$PWD/x.h\n")
+        self.commit("qmarkdowntextedit")
+        self.on_qt6_port()
+        git(self.repo, "merge", "-q", "--no-ff", "-m", "sync", "master")
+        git(self.repo, "rm", "-q", q + "headers.pri", q + "sources.pri")
+        self.write("qmarkdowntextedit/CMakeLists.txt",
+                   "target_sources(vesc_tool PRIVATE\n    a.cpp\n    a.h\n    x.h\n)\n")
+        self.commit("CMake for qmarkdowntextedit")
+        git(self.repo, "checkout", "-q", "master")
+        self.write(q + "headers.pri", "HEADERS += $$PWD/a.h $$PWD/x.h\n")
+        self.write(q + "sources.pri", "SOURCES += $$PWD/a.cpp\n")
+        self.commit("move x.h")
+        self.on_qt6_port()
+        rc, out = run_main("-C", self.repo)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("    x.h\n", self.read("qmarkdowntextedit/CMakeLists.txt"))
+
+    def test_keep_leaves_the_merge_with_the_portable_edits(self):
+        self.upstream_adds_b()
+        self.write("main.cpp", "int main() { return 1; }\n")
+        self.commit("upstream main")
+        self.on_qt6_port()
+        self.write("main.cpp", "int main() { return 2; }\n")
+        self.commit("qt6 main")
+        rc, out = run_main("-C", self.repo, "--keep")
+        self.assertEqual(rc, 1, out)
+        self.assertTrue(self.merge_in_progress())
+        self.assertIn("b.cpp b.h", self.read("widgets/CMakeLists.txt"))
+        self.assertEqual(git(self.repo, "ls-files", "widgets/widgets.pri"), "")
+        self.assertEqual(git(self.repo, "diff", "--name-only", "--diff-filter=U"), "main.cpp")
+
+    def test_dry_run(self):
+        self.upstream_adds_b()
+        head = self.on_qt6_port()
+        rc, out = run_main("-C", self.repo, "--dry-run")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("+ b.cpp b.h", out)
+        self.assertFalse(self.merge_in_progress())
+        self.assertEqual(git(self.repo, "rev-parse", "HEAD"), head)
+        self.assertEqual(self.read("widgets/CMakeLists.txt"),
+                         "target_sources(vesc_tool PRIVATE\n    a.cpp a.h\n)\n")
+
+    def test_tracked_changes_are_an_error(self):
+        self.upstream_adds_b()
+        self.on_qt6_port()
+        self.write("main.cpp", "changed\n")
+        rc, out = run_main("-C", self.repo)
+        self.assertEqual(rc, 2)
+        self.assertIn("uncommitted changes", out)
+
+    def test_ref_name_in_the_title_drops_origin(self):
+        self.upstream_adds_b()
+        git(self.repo, "update-ref", "refs/remotes/origin/master", "master")
+        self.on_qt6_port()
+        rc, out = run_main("-C", self.repo, "--ref", "origin/master")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(git(self.repo, "log", "-1", "--format=%s"),
+                         "Merge branch 'master' into qt6-port")
