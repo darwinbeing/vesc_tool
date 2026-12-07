@@ -130,7 +130,7 @@ class CompareQmakeTest(unittest.TestCase):
         self.assertEqual(c.lists["SOURCES"], ["a.cpp", "c.cpp"])
 
     def test_file_moved_between_source_lists_is_no_change(self):
-        c = m.compare_qmake(self.PRI, "SOURCES += a.h\n", "HEADERS += a.h\n")
+        c = m.compare_qmake(self.PRI, "SOURCES += $$PWD/a.h\n", "HEADERS += $$PWD/a.h\n")
         self.assertEqual((c.added, c.removed, c.manual), ([], [], []))
 
     def test_files_in_a_condition_are_manual(self):
@@ -148,13 +148,54 @@ class CompareQmakeTest(unittest.TestCase):
     def test_path_with_a_variable_is_manual(self):
         c = m.compare_qmake(self.PRI, "SOURCES += a.cpp\n", "SOURCES += a.cpp $$L/x.c\n")
         self.assertEqual(c.added, [])
-        self.assertIn("uses a variable", c.manual[0])
+        self.assertIn("is not a plain path", c.manual[0])
 
     def test_quoted_path_is_manual(self):
         c = m.compare_qmake(self.PRI, "SOURCES += a.cpp\n", 'SOURCES += a.cpp "my file.cpp"\n')
         self.assertEqual(c.added, [])
         self.assertEqual(len(c.manual), 2)  # '"my' and 'file.cpp"'
-        self.assertIn("uses a variable or quotes", c.manual[0])
+        self.assertIn("is not a plain path", c.manual[0])
+
+    def test_removing_a_duplicate_is_no_change(self):
+        # pages.pri, aef875f5: a duplicate pageappimu.* block was dropped
+        c = m.compare_qmake(self.PRI, "SOURCES += $$PWD/a.cpp $$PWD/a.cpp\n",
+                            "SOURCES += $$PWD/a.cpp\n")
+        self.assertEqual((c.added, c.removed, c.manual), ([], [], []))
+
+    def test_respelling_pwd_is_no_change(self):
+        c = m.compare_qmake(self.PRI, "SOURCES += $$PWD/a.cpp\n", "SOURCES += $${PWD}/a.cpp\n")
+        self.assertEqual((c.added, c.removed, c.manual), ([], [], []))
+
+    def test_resources_are_kept_apart_from_sources(self):
+        c = m.compare_qmake(self.PRI, "SOURCES += $$PWD/x.qrc\n", "RESOURCES += $$PWD/x.qrc\n")
+        self.assertEqual((c.added, c.removed), ([("RESOURCES", "x.qrc")], [("SOURCES", "x.qrc")]))
+
+    def test_unreadable_file_is_manual(self):
+        c = m.compare_qmake(self.PRI, "", "ios {\n")
+        self.assertIn("cannot read it", c.manual[0])
+
+    def test_pri_paths_need_pwd(self):
+        # qmake resolves other relative paths in a .pri from the .pro file
+        c = m.compare_qmake(self.PRI, "", "SOURCES += foo.cpp\n")
+        self.assertEqual(c.added, [])
+        self.assertIn("is not a plain path", c.manual[0])
+        c = m.compare_qmake("vesc_tool.pro", "", "SOURCES += foo.cpp\n")
+        self.assertEqual((c.added, c.manual), ([("SOURCES", "foo.cpp")], []))
+
+    def test_wildcard_is_manual(self):
+        c = m.compare_qmake(self.PRI, "", "SOURCES += $$PWD/*.cpp\n")
+        self.assertEqual(c.added, [])
+        self.assertIn("is not a plain path", c.manual[0])
+
+    def test_version_value_must_be_plain(self):
+        c = m.compare_qmake("vesc_tool.pro", "VT_VERSION = 8.00\n", "VT_VERSION = 8.01 beta\n")
+        self.assertEqual(c.versions, [])
+        self.assertIn("is not a plain value", c.manual[0])
+
+    def test_listed_paths(self):
+        text = "SOURCES += $$PWD/a.cpp\nios {\n    SOURCES += $$PWD/b.cpp\n}\nRESOURCES += $$PWD/r.qrc\n"
+        self.assertEqual(m.listed_paths(self.PRI, text), {"a.cpp", "r.qrc"})
+        self.assertEqual(m.listed_paths(self.PRI, "ios {\n"), set())
 
     def test_version_change_in_the_root_project(self):
         c = m.compare_qmake("vesc_tool.pro", "VT_VERSION = 8.00\n", "VT_VERSION = 8.01\n")

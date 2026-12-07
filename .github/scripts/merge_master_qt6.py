@@ -164,6 +164,8 @@ def read_qmake(text: str) -> list:
     return stmts
 
 
+# --- Comparing two versions of a qmake file -----------------------------------
+
 @dataclass
 class QmakeModel:
     files: dict     # var -> raw values of the unconditional lists, in order
@@ -184,20 +186,36 @@ def split_model(stmts: list, root: bool) -> QmakeModel:
     return QmakeModel(files, versions, rest)
 
 
-def norm_path(value: str):
-    """A qmake list value as a path relative to its file, or None if it uses
-    a variable other than a leading $$PWD, or quotes (values are split on
-    whitespace here, so a quoted path with a space would be torn apart)."""
+_PLAIN_PATH_RE = re.compile(r"[\w./+-]+")
+_PLAIN_VERSION_RE = re.compile(r"[\w.]+")
+
+
+def norm_path(value: str, root: bool):
+    """A qmake list value as a path relative to its file, or None when it is
+    not a plain path that can be copied to CMake: in a .pri it must start
+    with $$PWD/ (qmake resolves other relative paths from the .pro file), and
+    it must not hold variables, quotes or wildcards."""
     for prefix in ("$$PWD/", "$${PWD}/"):
         if value.startswith(prefix):
             value = value[len(prefix):]
             break
-    if any(c in value for c in "$\"'"):
+    else:
+        if not root:
+            return None
+    if not _PLAIN_PATH_RE.fullmatch(value):
         return None
     return posixpath.normpath(value)
 
 
-# --- Comparing two versions of a qmake file -----------------------------------
+def listed_paths(qmake: str, text: str) -> set:
+    """The plain paths in the unconditional file lists of a qmake file."""
+    root = qmake == ROOT_PRO
+    try:
+        model = split_model(read_qmake(text), root)
+    except QmakeError:
+        return set()
+    return {p for v in FILE_VARS for p in (norm_path(x, root) for x in model.files[v]) if p}
+
 
 @dataclass
 class FileChange:
@@ -226,6 +244,17 @@ def _multiset_diff(new: list, old: list) -> list:
     return out
 
 
+def _new_paths(flat: list, other: set, root: bool) -> list:
+    """(var, path) for each plain path in flat that is not in other, once."""
+    out, seen = [], set()
+    for var, value in flat:
+        path = norm_path(value, root)
+        if path and path not in other and path not in seen:
+            seen.add(path)
+            out.append((var, path))
+    return out
+
+
 def compare_qmake(qmake: str, base_text: str, ref_text: str) -> FileChange:
     change = FileChange(qmake, PORTED[qmake])
     root = qmake == ROOT_PRO
@@ -243,32 +272,33 @@ def compare_qmake(qmake: str, base_text: str, ref_text: str) -> FileChange:
                              + "\n".join("    " + l for l in body))
 
     # SOURCES, HEADERS and FORMS all end up in the same CMake lists, so a file
-    # moving between them is no change; RESOURCES go to vt_add_qrc().
+    # moving between them is no change; RESOURCES go to vt_add_qrc(). CMake
+    # lists are sets, so paths are compared as sets: dropping a duplicate
+    # entry or respelling $$PWD is no change.
     for group in (SOURCE_VARS, ("RESOURCES",)):
-        base_vals = [x for _, x in _flat(base, group)]
-        ref_vals = [x for _, x in _flat(ref, group)]
-        var_of = {x: v for v, x in _flat(ref, group)}
-        var_of_base = {x: v for v, x in _flat(base, group)}
-        for value in _multiset_diff(ref_vals, base_vals):
-            path = norm_path(value)
-            if path is None:
-                change.manual.append(f"{qmake}: added '{value}' uses a variable or quotes")
-            else:
-                change.added.append((var_of[value], path))
-        for value in _multiset_diff(base_vals, ref_vals):
-            path = norm_path(value)
-            if path is None:
-                change.manual.append(f"{qmake}: removed '{value}' uses a variable or quotes")
-            else:
-                change.removed.append((var_of_base[value], path))
+        base_flat, ref_flat = _flat(base, group), _flat(ref, group)
+        base_vals, ref_vals = [x for _, x in base_flat], [x for _, x in ref_flat]
+        for what, values in (("added", _multiset_diff(ref_vals, base_vals)),
+                             ("removed", _multiset_diff(base_vals, ref_vals))):
+            for value in values:
+                if norm_path(value, root) is None:
+                    change.manual.append(
+                        f"{qmake}: {what} '{value}' is not a plain path "
+                        f"($$PWD/... without variables, quotes or wildcards)")
+        base_paths = {p for p in (norm_path(x, root) for x in base_vals) if p}
+        ref_paths = {p for p in (norm_path(x, root) for x in ref_vals) if p}
+        change.added += _new_paths(ref_flat, base_paths, root)
+        change.removed += _new_paths(base_flat, ref_paths, root)
     for v in FILE_VARS:
-        change.lists[v] = [p for p in map(norm_path, ref.files[v]) if p]
+        change.lists[v] = [p for p in (norm_path(x, root) for x in ref.files[v]) if p]
 
     for var in sorted(set(base.versions) | set(ref.versions)):
         old, new = base.versions.get(var), ref.versions.get(var)
         if old is None or new is None:
             change.manual.append(f"{qmake}: version variable {var} was "
                                  f"{'added' if old is None else 'removed'}")
-        elif old != new:
+        elif old != new and _PLAIN_VERSION_RE.fullmatch(new):
             change.versions.append((var, old, new))
+        elif old != new:
+            change.manual.append(f"{qmake}: {var} {old} -> {new} is not a plain value")
     return change
