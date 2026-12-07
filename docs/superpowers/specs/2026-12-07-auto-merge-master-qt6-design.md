@@ -60,8 +60,10 @@ so a manual run and the cron run never overlap. `permissions: contents: write`.
 
 Jobs:
 
-1. **sync** — the existing steps, unchanged, minus the CreateRelease dispatch.
-   Exposes `VT_REF` as a job output.
+1. **sync** — the existing steps, unchanged, except that its CreateRelease
+   dispatch now only runs when `VT_REF` is not `master` (a manual run for a
+   release branch keeps releasing on new commits as before). Exposes `VT_REF`
+   as a job output.
 2. **merge** (needs sync; runs only when `VT_REF == master`)
    - Check out `ci` (for the script) and `target` with full history; fetch
      `origin/master` and `origin/qt6-port` (the latter for the replay tests).
@@ -77,17 +79,21 @@ Jobs:
    - Run `merge_master_qt6.py --ref origin/master` as `github-actions[bot]`.
      Exit 1 or 2 fails the run.
    - Force-push the merge commit to `auto/<target>-merge`; output its full SHA.
+     If the push is refused (e.g. the merge changes `.github/workflows/`, see
+     below), fail with that hint.
 3. **build** (needs merge; only when the SHA is not empty) —
    `uses: ./.github/workflows/build-qt6.yml` with `vt_ver: <full SHA>`.
 4. **publish** (needs merge and build)
-   - `git push origin <sha>:refs/heads/<target>` without force, so it only
-     succeeds as a fast-forward.
+   - Move `target` to the SHA with the GitHub API
+     (`PATCH repos/<repo>/git/refs/heads/<target>` with `force=false`), which
+     only succeeds as a fast-forward. No checkout is needed.
    - Delete `auto/<target>-merge`.
    - Only if `target == qt6-port`: dispatch CreateRelease with the same inputs
      and token (`VT_CR_TOKEN`) as the current step.
 
-Pushes use `GITHUB_TOKEN`. It cannot push commits that change
-`.github/workflows/`; such a merge fails at publish (see Part 3).
+Pushes and ref updates use `GITHUB_TOKEN`. It cannot push commits that change
+`.github/workflows/`; such a merge fails at the staging push or at publish
+(see Part 3).
 
 ### `build-qt6.yml`
 
@@ -183,8 +189,9 @@ manual:
 
 - any unmerged path other than a modify/delete conflict on a ported file
   (i.e. real code conflicts);
-- a removed file that is not in a top-level CMake list, or is only in a list
-  inside `if()`;
+- a removed or added file that a CMake list inside `if()` holds (a removed
+  file that no CMake list holds needs nothing and is only noted: the root
+  `qt_add_executable` does not list most headers);
 - a `set()` for a version variable matching zero or several times;
 - a `RESOURCES` change for a CMake file without a top-level `vt_add_qrc` list.
 
@@ -208,7 +215,9 @@ Only list blocks at the top level of the CMake file (not inside
   some files of the group are already listed, only the missing ones are added,
   to that existing line when it uses the grouped style. A file that is already
   listed is a no-op.
-- **Removals** delete the file from its line; an empty line is removed.
+- **Removals** delete the file from its line; an empty line is removed. In a
+  one-line list (`target_sources(vesc_tool PRIVATE a.cpp a.h)`) files are
+  added and removed on that line.
 
 ### Procedure
 
@@ -248,6 +257,7 @@ Only list blocks at the top level of the CMake file (not inside
 | merge | manual work needed (exit 1) | run fails; job summary lists conflicting files, unportable statements (base vs master text), the incoming commit range, and the local commands: `git pull --ff-only`, then `merge_master_qt6.py --keep` |
 | merge | script or git error (exit 2) | run fails; traceback in the log |
 | merge | same merge already tried | run fails fast, no rebuild (see Part 1) |
+| merge | staging push refused (e.g. `.github/workflows/` changes) | run fails with that hint |
 | build | any platform fails | run fails; `auto/<target>-merge` kept for inspection |
 | publish | target moved during the build (not a fast-forward) | push rejected, run fails; the next run merges onto the new target |
 | publish | merge changes `.github/workflows/` | `GITHUB_TOKEN` push rejected; run fails and the summary names the cause |
@@ -273,9 +283,9 @@ only: `python3 -m unittest discover -s .github/scripts/tests`.
 2. **Replays of real merges** (temporary worktree at the first parent, merge
    the second parent with the script, compare with the real merge commit;
    skipped with a visible message when the commit is not in the repository):
-   - da8244d1, 0ded2e57: exit 0; the whole tree except the CMake files equals
-     the real merge, and each CMake file lists the same set of files (an
-     identical position is preferred but not required).
+   - da8244d1, 0ded2e57: exit 0 and the resulting tree is identical to the
+     real merge's, CMake files included (the prototype reproduced both
+     exactly, line positions too).
    - a00859a3: exit 0 and no CMake edits.
    - 6ef048a6, 23764ac6: exit 1, and the report names the code conflicts
      (e.g. `preferences.*`, `mainwindow.ui` for 6ef048a6).
