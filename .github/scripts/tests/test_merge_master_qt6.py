@@ -629,3 +629,54 @@ class MergeTest(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertEqual(git(self.repo, "log", "-1", "--format=%s"),
                          "Merge branch 'master' into qt6-port")
+
+
+def _vt_repo():
+    env = os.environ.get("VT_REPO")
+    if env:
+        return env
+    p = subprocess.run(["git", "-C", HERE, "rev-parse", "--show-toplevel"],
+                       capture_output=True, text=True)
+    return p.stdout.strip() if p.returncode == 0 else None
+
+
+class ReplayTest(unittest.TestCase):
+    """Redo real merges of master into qt6-port and compare with them."""
+    repo = _vt_repo()
+
+    def replay(self, merge, expected_rc, mentions=()):
+        if not self.repo or subprocess.run(
+                ["git", "-C", self.repo, "cat-file", "-e", f"{merge}^{{commit}}"],
+                capture_output=True).returncode:
+            self.skipTest(f"{merge} is not in {self.repo}")
+        tmp = tempfile.mkdtemp()
+        wt, branch = os.path.join(tmp, "wt"), f"replay-{merge}-{os.getpid()}"
+        git(self.repo, "worktree", "add", "-q", "-b", branch, wt, f"{merge}^1")
+        try:
+            rc, out = run_main("-C", wt, "--ref", git(self.repo, "rev-parse", f"{merge}^2"))
+            self.assertEqual(rc, expected_rc, out)
+            if rc == 0:
+                self.assertEqual(git(wt, "diff", "--stat", merge, "HEAD"), "", out)
+            for text in mentions:
+                self.assertIn(text, out)
+        finally:
+            git(self.repo, "worktree", "remove", "--force", wt, check=False)
+            git(self.repo, "branch", "-q", "-D", branch, check=False)
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_da8244d1_dbc_editor(self):
+        self.replay("da8244d1", 0, ["+ dbcfile.cpp dbcfile.h", "+ dbceditor.cpp dbceditor.h dbceditor.ui"])
+
+    def test_0ded2e57_help_panel(self):
+        self.replay("0ded2e57", 0, ["+ helppanel.cpp helppanel.h", "+ knowledgebase.cpp knowledgebase.h"])
+
+    def test_a00859a3_no_qmake_changes(self):
+        self.replay("a00859a3", 0)
+
+    def test_6ef048a6_code_conflicts(self):
+        self.replay("6ef048a6", 1, ["mainwindow.ui", "preferences.cpp", "preferences.h",
+                                    "mobile/CustomGaugeV2.qml"])
+
+    def test_23764ac6_version_800(self):
+        self.replay("23764ac6", 1, ["VT_VERSION 7.01 -> 8.00", "preferences.ui",
+                                    "+DEFINES += SERIAL_FLASHER_INTERFACE_USB"])
