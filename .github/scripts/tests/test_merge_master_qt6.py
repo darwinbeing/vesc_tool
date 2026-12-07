@@ -64,9 +64,38 @@ class ReadQmakeTest(unittest.TestCase):
             win32: !mingw: LIBS += -lole32
             A = 1
             """))
-        self.assertEqual([s.scope for s in stmts],
-                         [("ios",), ("else",), ("win32", "!mingw"), ()])
-        self.assertEqual(stmts[2].text, "LIBS += -lole32")
+        self.assertEqual([(s.scope, s.text) for s in stmts], [
+            ((), "ios {"),
+            (("ios",), "QT += location"),
+            ((), "else {"),
+            (("else",), "QT += printsupport"),
+            (("win32", "!mingw"), "LIBS += -lole32"),
+            ((), "A = 1"),
+        ])
+
+    def test_condition_of_an_empty_block_is_recorded(self):
+        a = m.read_qmake("ios {\n} else {\n    QT += printsupport\n}\n")
+        b = m.read_qmake("android {\n    # QT += x\n} else {\n    QT += printsupport\n}\n")
+        self.assertNotEqual(a, b)
+
+    def test_forms_from_upstream_vesc_tool_pro(self):
+        stmts = m.read_qmake(d("""
+            !win32-msvc*: { !android: {
+                QMAKE_CXXFLAGS += -Wno-deprecated-copy
+            }}
+            contains(DEFINES, HAS_BLUETOOTH) {
+                QT += bluetooth
+            }else: {
+                QT += network
+            }
+            ios { A = 1 }
+            """))
+        self.assertEqual([(s.scope, s.text) for s in stmts if s.var], [
+            (("!win32-msvc*", "!android"), "QMAKE_CXXFLAGS += -Wno-deprecated-copy"),
+            (("contains(DEFINES, HAS_BLUETOOTH)",), "QT += bluetooth"),
+            (("else",), "QT += network"),
+            (("ios",), "A = 1"),
+        ])
 
     def test_dollar_brace_is_not_a_scope(self):
         (s,) = m.read_qmake("TARGET = $${NAME}_x\n")

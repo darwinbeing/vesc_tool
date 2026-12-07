@@ -70,11 +70,11 @@ VERSION_VARS = ("VT_VERSION", "VT_INTRO_VERSION", "VT_CONFIG_VERSION",
                 "VT_ANDROID_VERSION_ARM64")
 
 
+# --- Reading qmake files ------------------------------------------------------
+
 class QmakeError(Exception):
     pass
 
-
-# --- Reading qmake files ------------------------------------------------------
 
 @dataclass(frozen=True)
 class Statement:
@@ -143,7 +143,11 @@ def read_qmake(text: str) -> list:
                 i = j + 1
                 continue
             if ch == "{":
-                stack.append(" ".join(buf.split()).rstrip(":").strip() or "{}")
+                label = " ".join(buf.split()).rstrip(":").strip() or "{}"
+                # Record the opening itself, so that a changed condition is
+                # seen even when its block holds no statements.
+                stmts.append(Statement(tuple(stack), label + " {"))
+                stack.append(label)
                 buf = ""
             elif ch == "}":
                 _emit(stmts, stack, buf)
