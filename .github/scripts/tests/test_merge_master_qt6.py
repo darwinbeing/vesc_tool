@@ -115,3 +115,60 @@ class ReadQmakeTest(unittest.TestCase):
             m.read_qmake("ios {\nA = 1\n")
         with self.assertRaises(m.QmakeError):
             m.read_qmake("}\n")
+
+
+class CompareQmakeTest(unittest.TestCase):
+    PRI = "widgets/widgets.pri"
+
+    def test_added_and_removed_files(self):
+        base = "SOURCES += \\\n    $$PWD/a.cpp \\\n    $$PWD/b.cpp\nHEADERS += $$PWD/a.h $$PWD/b.h\n"
+        ref = "SOURCES += \\\n    $$PWD/a.cpp \\\n    $$PWD/c.cpp\nHEADERS += $$PWD/a.h $$PWD/c.h\n"
+        c = m.compare_qmake(self.PRI, base, ref)
+        self.assertEqual(c.manual, [])
+        self.assertEqual(c.added, [("SOURCES", "c.cpp"), ("HEADERS", "c.h")])
+        self.assertEqual(c.removed, [("SOURCES", "b.cpp"), ("HEADERS", "b.h")])
+        self.assertEqual(c.lists["SOURCES"], ["a.cpp", "c.cpp"])
+
+    def test_file_moved_between_source_lists_is_no_change(self):
+        c = m.compare_qmake(self.PRI, "SOURCES += a.h\n", "HEADERS += a.h\n")
+        self.assertEqual((c.added, c.removed, c.manual), ([], [], []))
+
+    def test_files_in_a_condition_are_manual(self):
+        c = m.compare_qmake(self.PRI, "", "ios {\n    SOURCES += $$PWD/x.cpp\n}\n")
+        self.assertEqual(c.added, [])
+        self.assertEqual(len(c.manual), 1)
+        self.assertIn("+[ios] SOURCES += $$PWD/x.cpp", c.manual[0])
+
+    def test_defines_change_is_manual(self):
+        c = m.compare_qmake(self.PRI, "DEFINES += A\n", "DEFINES += A B\n")
+        self.assertEqual(len(c.manual), 1)
+        self.assertIn("-DEFINES += A", c.manual[0])
+        self.assertIn("+DEFINES += A B", c.manual[0])
+
+    def test_path_with_a_variable_is_manual(self):
+        c = m.compare_qmake(self.PRI, "SOURCES += a.cpp\n", "SOURCES += a.cpp $$L/x.c\n")
+        self.assertEqual(c.added, [])
+        self.assertIn("uses a variable", c.manual[0])
+
+    def test_quoted_path_is_manual(self):
+        c = m.compare_qmake(self.PRI, "SOURCES += a.cpp\n", 'SOURCES += a.cpp "my file.cpp"\n')
+        self.assertEqual(c.added, [])
+        self.assertEqual(len(c.manual), 2)  # '"my' and 'file.cpp"'
+        self.assertIn("uses a variable or quotes", c.manual[0])
+
+    def test_version_change_in_the_root_project(self):
+        c = m.compare_qmake("vesc_tool.pro", "VT_VERSION = 8.00\n", "VT_VERSION = 8.01\n")
+        self.assertEqual((c.versions, c.manual), ([("VT_VERSION", "8.00", "8.01")], []))
+
+    def test_version_change_in_a_pri_is_manual(self):
+        c = m.compare_qmake(self.PRI, "VT_VERSION = 8.00\n", "VT_VERSION = 8.01\n")
+        self.assertEqual(c.versions, [])
+        self.assertEqual(len(c.manual), 1)
+
+    def test_new_version_variable_is_manual(self):
+        c = m.compare_qmake("vesc_tool.pro", "", "VT_ANDROID_VERSION_ARMV7 = 5\n")
+        self.assertIn("VT_ANDROID_VERSION_ARMV7 was added", c.manual[0])
+
+    def test_comment_and_whitespace_changes_are_ignored(self):
+        c = m.compare_qmake(self.PRI, "SOURCES += a.cpp\n", "# hi\nSOURCES  +=   a.cpp  # x\n")
+        self.assertEqual((c.added, c.removed, c.manual), ([], [], []))

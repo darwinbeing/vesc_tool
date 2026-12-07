@@ -162,3 +162,113 @@ def read_qmake(text: str) -> list:
     if stack:
         raise QmakeError(f"unclosed scope '{stack[-1]}'")
     return stmts
+
+
+@dataclass
+class QmakeModel:
+    files: dict     # var -> raw values of the unconditional lists, in order
+    versions: dict  # version var -> value
+    rest: list      # every other statement, described with its scope
+
+
+def split_model(stmts: list, root: bool) -> QmakeModel:
+    files = {v: [] for v in FILE_VARS}
+    versions, rest = {}, []
+    for s in stmts:
+        if not s.scope and s.var in FILE_VARS and s.op in ("=", "+="):
+            files[s.var].extend(s.values)
+        elif root and not s.scope and s.var in VERSION_VARS and s.op == "=":
+            versions[s.var] = " ".join(s.values)
+        else:
+            rest.append(s.describe())
+    return QmakeModel(files, versions, rest)
+
+
+def norm_path(value: str):
+    """A qmake list value as a path relative to its file, or None if it uses
+    a variable other than a leading $$PWD, or quotes (values are split on
+    whitespace here, so a quoted path with a space would be torn apart)."""
+    for prefix in ("$$PWD/", "$${PWD}/"):
+        if value.startswith(prefix):
+            value = value[len(prefix):]
+            break
+    if any(c in value for c in "$\"'"):
+        return None
+    return posixpath.normpath(value)
+
+
+# --- Comparing two versions of a qmake file -----------------------------------
+
+@dataclass
+class FileChange:
+    qmake: str
+    cmake: str
+    added: list = field(default_factory=list)     # (var, path), --ref order
+    removed: list = field(default_factory=list)   # (var, path)
+    versions: list = field(default_factory=list)  # (var, old, new)
+    lists: dict = field(default_factory=dict)     # var -> paths in --ref
+    manual: list = field(default_factory=list)
+
+
+def _flat(model: QmakeModel, group: tuple) -> list:
+    return [(v, x) for v in group for x in model.files[v]]
+
+
+def _multiset_diff(new: list, old: list) -> list:
+    """Items of new that are not matched by an item of old, in new's order."""
+    left = collections.Counter(old)
+    out = []
+    for item in new:
+        if left[item]:
+            left[item] -= 1
+        else:
+            out.append(item)
+    return out
+
+
+def compare_qmake(qmake: str, base_text: str, ref_text: str) -> FileChange:
+    change = FileChange(qmake, PORTED[qmake])
+    root = qmake == ROOT_PRO
+    try:
+        base = split_model(read_qmake(base_text), root)
+        ref = split_model(read_qmake(ref_text), root)
+    except QmakeError as e:
+        change.manual.append(f"{qmake}: cannot read it ({e})")
+        return change
+
+    if base.rest != ref.rest:
+        diff = difflib.unified_diff(base.rest, ref.rest, lineterm="", n=0)
+        body = [l for l in diff if not l.startswith(("---", "+++", "@@"))]
+        change.manual.append(f"{qmake}: changes that cannot be ported:\n"
+                             + "\n".join("    " + l for l in body))
+
+    # SOURCES, HEADERS and FORMS all end up in the same CMake lists, so a file
+    # moving between them is no change; RESOURCES go to vt_add_qrc().
+    for group in (SOURCE_VARS, ("RESOURCES",)):
+        base_vals = [x for _, x in _flat(base, group)]
+        ref_vals = [x for _, x in _flat(ref, group)]
+        var_of = {x: v for v, x in _flat(ref, group)}
+        var_of_base = {x: v for v, x in _flat(base, group)}
+        for value in _multiset_diff(ref_vals, base_vals):
+            path = norm_path(value)
+            if path is None:
+                change.manual.append(f"{qmake}: added '{value}' uses a variable or quotes")
+            else:
+                change.added.append((var_of[value], path))
+        for value in _multiset_diff(base_vals, ref_vals):
+            path = norm_path(value)
+            if path is None:
+                change.manual.append(f"{qmake}: removed '{value}' uses a variable or quotes")
+            else:
+                change.removed.append((var_of_base[value], path))
+    for v in FILE_VARS:
+        change.lists[v] = [p for p in map(norm_path, ref.files[v]) if p]
+
+    for var in sorted(set(base.versions) | set(ref.versions)):
+        old, new = base.versions.get(var), ref.versions.get(var)
+        if old is None or new is None:
+            change.manual.append(f"{qmake}: version variable {var} was "
+                                 f"{'added' if old is None else 'removed'}")
+        elif old != new:
+            change.versions.append((var, old, new))
+    return change
