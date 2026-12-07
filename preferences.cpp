@@ -73,7 +73,8 @@ Preferences::Preferences(QWidget *parent) :
     ui->pollAppDataBox->setValue(mSettings.value("poll_rate_app_data", pollDefaults[1]).toDouble());
     ui->pollImuDataBox->setValue(mSettings.value("poll_rate_imu_data", pollDefaults[2]).toDouble());
     ui->pollBmsDataBox->setValue(mSettings.value("poll_rate_bms_data", pollDefaults[3]).toDouble());
-    ui->darkModeBox->setChecked(Utility::isDarkMode());
+    // Theme indices: odd is light, from 2 on classic
+    ui->themeBox->setCurrentIndex((Utility::isDarkMode() ? 0 : 1) + (mSettings.value("classicColors", false).toBool() ? 2 : 0));
     ui->estopTimeBox->setValue(mSettings.value("estop_ms", 5000).toInt());
 
 #ifdef HAS_GAMEPAD
@@ -203,7 +204,7 @@ bool Preferences::isUsingGamepadControl()
 
 void Preferences::closeEvent(QCloseEvent *event)
 {
-    if (Utility::isDarkMode() != mLastIsDark) {
+    if (ui->themeBox->currentIndex() != mLastTheme) {
         mVesc->emitMessageDialog("Theme Changed",
                                  "Please restart VESC Tool for the theme changes to take effect.",
                                  false, false);
@@ -230,6 +231,7 @@ void Preferences::showEvent(QShowEvent *event)
     if (mVesc) {
         ui->loadQmlUiConnectBox->setChecked(mVesc->getLoadQmlUiOnConnect());
         ui->qmlUiAskBox->setChecked(mVesc->askQmlLoad());
+        ui->qmlUiShowBox->setChecked(mVesc->showQmlUiOnConnect());
         ui->showFwUpdateBox->setChecked(mVesc->showFwUpdateAvailable());
     }
 
@@ -403,6 +405,13 @@ void Preferences::on_qmlUiAskBox_toggled(bool checked)
     }
 }
 
+void Preferences::on_qmlUiShowBox_toggled(bool checked)
+{
+    if (mVesc) {
+        mVesc->setShowQmlUiOnConnect(checked);
+    }
+}
+
 void Preferences::on_pathRtLogChooseButton_clicked()
 {
     QString dir = QFileDialog::getExistingDirectory(this, "Choose RT log output directory");
@@ -477,9 +486,9 @@ void Preferences::on_pollRestoreButton_clicked()
     ui->pollBmsDataBox->setValue(pollDefaults[3]);
 }
 
-void Preferences::on_darkModeBox_toggled(bool checked)
+void Preferences::on_themeBox_currentIndexChanged(int index)
 {
-    Utility::setDarkMode(checked);
+    Utility::setDarkMode(index % 2 == 0);
 }
 
 void Preferences::on_okButton_clicked(){
@@ -507,7 +516,8 @@ void Preferences::saveSettingsChanged()
 #endif
 
     mLastScaling = mSettings.value("app_scale_factor", 1.0).toDouble();
-    mLastIsDark = Utility::isDarkMode();
+    mLastTheme = ui->themeBox->currentIndex();
+    mSettings.setValue("classicColors", mLastTheme >= 2);
     mSettings.setValue("scripting/uploadContentEditor", ui->uploadContentEditorButton->isChecked());
     mSettings.setValue("reconnectLastCan", ui->reconnectCanBox->isChecked());
     mSettings.setValue("reduceLisp", ui->reduceLispBox->isChecked());

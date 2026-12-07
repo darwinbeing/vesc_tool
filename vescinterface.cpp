@@ -419,6 +419,7 @@ VescInterface::VescInterface(QObject *parent) : QObject(parent)
     mSpeedGaugeUseNegativeValues =  mSettings.value("speedGaugeUseNegativeValues", true).toBool();
     mRtDataLayout = mSettings.value("rtDataLayout", 0).toInt();
     mAskQmlLoad =  mSettings.value("askQmlLoad", true).toBool();
+    mShowQmlUiOnConnect = mSettings.value("showQmlUiOnConnect", true).toBool();
 
     mCommands->setAppConfig(mAppConfig);
     mCommands->setMcConfig(mMcConfig);
@@ -896,6 +897,7 @@ void VescInterface::storeSettings()
     mSettings.setValue("speedGaugeUseNegativeValues", mSpeedGaugeUseNegativeValues);
     mSettings.setValue("rtDataLayout", mRtDataLayout);
     mSettings.setValue("askQmlLoad", mAskQmlLoad);
+    mSettings.setValue("showQmlUiOnConnect", mShowQmlUiOnConnect);
     mSettings.sync();
 }
 
@@ -1859,11 +1861,8 @@ bool VescInterface::openRtLogFile(QString outDirectory)
         outDirectory = QUrl(outDirectory).toLocalFile();
     }
 
+    outDirectory = Utility::makeDir(outDirectory);
     QDir dir(outDirectory);
-    if (!dir.exists()) {
-        dir.mkpath(".");
-    }
-
     if (!dir.exists()) {
         emitMessageDialog("Log to file",
                           "Output directory does not exist",
@@ -2367,6 +2366,16 @@ bool VescInterface::askQmlLoad() const
 void VescInterface::setAskQmlLoad(bool newAskQmlLoad)
 {
     mAskQmlLoad = newAskQmlLoad;
+}
+
+bool VescInterface::showQmlUiOnConnect() const
+{
+    return mShowQmlUiOnConnect;
+}
+
+void VescInterface::setShowQmlUiOnConnect(bool show)
+{
+    mShowQmlUiOnConnect = show;
 }
 
 #ifdef HAS_SERIALPORT

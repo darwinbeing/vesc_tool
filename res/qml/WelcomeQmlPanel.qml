@@ -379,8 +379,9 @@ Item {
             onWidthChanged: { resizing = true; resizeTimer.restart() }
             onHeightChanged: { resizing = true; resizeTimer.restart() }
 
+            // While it is resized the open page stays in place, instead of sliding back to it from where it was
             Component.onCompleted: {
-                contentItem.highlightMoveDuration = 200
+                contentItem.highlightMoveDuration = Qt.binding(function() { return resizing ? 0 : 200 })
                 swipeThroughScrollViews(swipeView)
                 wheelPager.attach(swipeView)
             }
@@ -423,7 +424,7 @@ Item {
                     anchors.fill: swipeView.resizing && !rtPage.SwipeView.isCurrentItem ? undefined : parent
                     orientation: Qt.Vertical
 
-                    Component.onCompleted: contentItem.highlightMoveDuration = 200
+                    Component.onCompleted: contentItem.highlightMoveDuration = Qt.binding(function() { return swipeView.resizing ? 0 : 200 })
 
                     Page {
                         Loader {
@@ -495,7 +496,10 @@ Item {
     Connections {
         target: VescIf
         function onPortConnectedChanged() {
-            if (!VescIf.isPortConnected()) {
+            if (VescIf.isPortConnected()) {
+                showQmlUiPending = true
+                keepQmlUiPage = false
+            } else {
                 swipeView.setCurrentIndex(0)
             }
         }
@@ -525,6 +529,9 @@ Item {
 
     property var hwUiObj: 0
     property var appUiObj: 0
+    property bool showQmlUiPending: false
+    // A CAN device switch removes the UI page until the UI of the new device loads
+    property bool keepQmlUiPage: false
 
     function updateHwAppUi () {
         if (hwUiObj != 0) {
@@ -565,7 +572,9 @@ Item {
             swipeView.insertItem(rep.count, uiHwPage)
             tabBar.insertItem(rep.count, uiHwButton)
             uiHwPage.visible = true
-            swipeView.setCurrentIndex(rep.count)
+            if (VescIf.getLastFwRxParams().qmlHwFullscreen) {
+                swipeView.setCurrentIndex(rep.count)
+            }
         } else {
             uiHwPage.visible = false
             uiHwPage.parent = null
@@ -594,11 +603,22 @@ Item {
             swipeView.insertItem(rep.count, uiAppPage)
             tabBar.insertItem(rep.count, uiAppButton)
             uiAppPage.visible = true
-            swipeView.setCurrentIndex(rep.count)
+            if (VescIf.getLastFwRxParams().qmlAppFullscreen) {
+                swipeView.setCurrentIndex(rep.count)
+            }
         } else {
             uiAppPage.visible = false
             uiAppPage.parent = null
             uiAppButton.parent = null
+        }
+
+        if ((showQmlUiPending || keepQmlUiPage) && (uiAppPage.visible || uiHwPage.visible)) {
+            // If not interactive, it's a fullscreen UI, switched to above
+            if ((keepQmlUiPage || VescIf.showQmlUiOnConnect()) && swipeView.interactive) {
+                swipeView.setCurrentIndex(rep.count)
+            }
+            showQmlUiPending = false
+            keepQmlUiPage = false
         }
     }
 
@@ -606,6 +626,11 @@ Item {
         target: VescIf
 
         function onFwRxChanged(rx, limited) {
+            if (!rx) {
+                // Left set when the connected device has no UI
+                showQmlUiPending = false
+                keepQmlUiPage = swipeView.currentItem === uiHwPage || swipeView.currentItem === uiAppPage
+            }
             updateHwAppUi()
         }
 
@@ -658,9 +683,18 @@ Item {
                 id: qmlDoNotAskAgainBox
                 text: "Load without asking"
             }
+
+            CheckBox {
+                Layout.fillWidth: true
+                id: qmlShowOnConnectBox
+                text: "Switch to this UI after connecting"
+            }
         }
 
+        onAboutToShow: qmlShowOnConnectBox.checked = VescIf.showQmlUiOnConnect()
+
         onAccepted: {
+            VescIf.setShowQmlUiOnConnect(qmlShowOnConnectBox.checked)
             VescIf.setAskQmlLoad(!qmlDoNotAskAgainBox.checked)
             VescIf.storeSettings()
             updateHwAppUi()
