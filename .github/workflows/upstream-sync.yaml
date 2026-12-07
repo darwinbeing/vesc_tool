@@ -1,5 +1,11 @@
 name: 'Scheduled Jobs: Upstream Sync'
 
+# Daily: sync master from vedderb, merge it into qt6-port with
+# .github/scripts/merge_master_qt6.py, build the merge on all platforms with
+# Build-qt6 and, when everything is green, fast-forward qt6-port to it and
+# start CreateRelease. Whatever needs a person fails the run, and qt6-port is
+# only changed by a fully green run. Design (qt6-port branch):
+# docs/superpowers/specs/2026-12-07-auto-merge-master-qt6-design.md
 on:
   schedule:
     - cron: 0 4 * * *
@@ -26,27 +32,48 @@ on:
         required: true
         default: true
         type: boolean
+      target:
+        description: "Branch to merge master into; anything but qt6-port is a rehearsal and never releases"
+        required: true
+        default: "qt6-port"
+        type: string
 env:
   # Version: master or 3.01/6.00/6.02/X.XX
   DEFAULT_VT_VER: ${{ github.event.inputs.vt_ver || 'master' }}
   DEFAULT_FW_VER: ${{ github.event.inputs.fw_ver || 'master' }}
   DEFAULT_PRERELEASE: ${{ github.event.inputs.prerelease || 'true' }}
   DEFAULT_RELEASE_NOTES: ${{ github.event.inputs.release_notes || '' }}
+  TARGET: ${{ github.event.inputs.target || 'qt6-port' }}
+  # The merge is built from here before the target branch is moved to it.
+  STAGING: auto/${{ github.event.inputs.target || 'qt6-port' }}-merge
+
+# A manual run waits for a running one instead of racing it.
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+permissions:
+  contents: write
 
 jobs:
   sync_latest_from_upstream:
     runs-on: ubuntu-latest
     name: Sync latest commits from upstream repo
+    outputs:
+      vt_ref: ${{ steps.ref.outputs.vt_ref }}
     steps:
       - name: Version2Ref
+        id: ref
         run: |
           if [[ "${{ env.DEFAULT_VT_VER }}" =~ ^([0-9]+)\.([0-9]+)$ ]]; then
-            echo "VT_REF=release_${BASH_REMATCH[1]}_${BASH_REMATCH[2]}" >> $GITHUB_ENV
+            VT_REF="release_${BASH_REMATCH[1]}_${BASH_REMATCH[2]}"
           elif [[ "${{ env.DEFAULT_VT_VER }}" == "master" ]]; then
-            echo "VT_REF=master" >> $GITHUB_ENV
+            VT_REF=master
           else
-            echo "VT_REF=${{ env.DEFAULT_VT_VER }}" >> $GITHUB_ENV
+            VT_REF="${{ env.DEFAULT_VT_VER }}"
           fi
+          echo "VT_REF=$VT_REF" >> "$GITHUB_ENV"
+          echo "vt_ref=$VT_REF" >> "$GITHUB_OUTPUT"
         shell: bash
       - name: Clone Repository
         uses: actions/checkout@v4
@@ -78,16 +105,106 @@ jobs:
       - name: Show value of 'has_new_commits'
         run: echo ${{ steps.sync.outputs.has_new_commits }}
 
-      # - name: Dispatch repository ForkSync event
-      #   if: steps.sync.outputs.has_new_commits == 'true'
-      #   uses: peter-evans/repository-dispatch@v2
-      #   with:
-      #     token: ${{ secrets.GITHUB_TOKEN }}
-      #     event-type: ForkSync
+      # master releases are started by the publish job, after the merge into
+      # qt6-port is built; other branches keep releasing on new commits.
       - name: Invoke workflow
-        if: steps.sync.outputs.has_new_commits == 'true'
+        if: steps.sync.outputs.has_new_commits == 'true' && env.VT_REF != 'master'
         uses: benc-uk/workflow-dispatch@v1
         with:
           workflow: CreateRelease
           token: ${{ secrets.VT_CR_TOKEN }}
           inputs: '{ "vt_ver": "${{ env.DEFAULT_VT_VER }}", "fw_ver": "${{ env.DEFAULT_FW_VER  }}", "prerelease": "${{ env.DEFAULT_PRERELEASE }}", "release_notes": ${{ toJSON(env.DEFAULT_RELEASE_NOTES) }} }'
+
+  merge:
+    name: Merge master into the target branch
+    needs: sync_latest_from_upstream
+    if: needs.sync_latest_from_upstream.outputs.vt_ref == 'master'
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.merge.outputs.sha }}
+    steps:
+      - name: Check out the merge script
+        uses: actions/checkout@v4
+        with:
+          path: ci
+      - name: Check out ${{ env.TARGET }}
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TARGET }}
+          path: src
+          fetch-depth: 0
+      - name: Configure git
+        run: |
+          git config --global user.name 'github-actions[bot]'
+          git config --global user.email '41898282+github-actions[bot]@users.noreply.github.com'
+      - name: Test the merge script
+        env:
+          VT_REPO: ${{ github.workspace }}/src
+        run: python3 -m unittest discover -s ci/.github/scripts/tests -v
+      - name: Merge
+        id: merge
+        working-directory: src
+        run: |
+          set -euo pipefail
+          git fetch -q origin master
+          MASTER=$(git rev-parse origin/master)
+          HEAD_SHA=$(git rev-parse HEAD)
+          if git merge-base --is-ancestor "$MASTER" "$HEAD_SHA"; then
+            echo "master ($MASTER) is already in $TARGET, nothing to do." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "sha=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if git fetch -q origin "+refs/heads/$STAGING:refs/remotes/origin/$STAGING" 2>/dev/null; then
+            PARENTS=$(git rev-list --parents -n 1 "origin/$STAGING" | cut -d' ' -f2-)
+            if [ "$PARENTS" = "$HEAD_SHA $MASTER" ]; then
+              echo "This merge ($TARGET $HEAD_SHA + master $MASTER) was tried before and not published, see the earlier failed run. Delete the branch $STAGING to try it again." | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
+          fi
+          python3 ../ci/.github/scripts/merge_master_qt6.py --ref origin/master
+          if ! git push -f origin "HEAD:refs/heads/$STAGING"; then
+            echo "Pushing $STAGING failed. If the error mentions the workflows permission, the merge changes .github/workflows/, which GITHUB_TOKEN may not push: merge by hand." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build-qt6
+    needs: merge
+    if: needs.merge.outputs.sha != ''
+    uses: ./.github/workflows/build-qt6.yml
+    with:
+      vt_ver: ${{ needs.merge.outputs.sha }}
+
+  publish:
+    name: Fast-forward the target branch and release
+    needs: [merge, build]
+    if: needs.merge.outputs.sha != ''
+    runs-on: ubuntu-latest
+    env:
+      SHA: ${{ needs.merge.outputs.sha }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Fast-forward ${{ env.TARGET }}
+        run: |
+          set -euo pipefail
+          # force=false: GitHub refuses anything but a fast-forward.
+          if ! gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/$TARGET" \
+                -f sha="$SHA" -F force=false > /dev/null; then
+            echo "Could not fast-forward $TARGET to $SHA. Either $TARGET moved during the build (the next run merges again) or the merge changes .github/workflows/, which GITHUB_TOKEN may not push." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo "$TARGET fast-forwarded to $SHA." | tee -a "$GITHUB_STEP_SUMMARY"
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$STAGING" || true
+      - name: Start CreateRelease
+        id: release
+        if: env.TARGET == 'qt6-port'
+        uses: benc-uk/workflow-dispatch@v1
+        with:
+          workflow: CreateRelease
+          token: ${{ secrets.VT_CR_TOKEN }}
+          inputs: '{ "vt_ver": "${{ env.DEFAULT_VT_VER }}", "fw_ver": "${{ env.DEFAULT_FW_VER  }}", "prerelease": "${{ env.DEFAULT_PRERELEASE }}", "release_notes": ${{ toJSON(env.DEFAULT_RELEASE_NOTES) }} }'
+      - name: CreateRelease did not start
+        if: failure() && steps.release.outcome == 'failure'
+        run: |
+          echo "$TARGET was fast-forwarded, but CreateRelease did not start. Start it by hand: gh workflow run createRelease.yml --repo $GITHUB_REPOSITORY --ref ci" | tee -a "$GITHUB_STEP_SUMMARY"
