@@ -1842,3 +1842,27 @@ Expected: the scheduled run is green. If upstream had no new commits since e2b4d
 - [ ] **Step 2: Record the new pipeline in memory**
 
 In `release-pipeline.md`, add: the daily Upstream Sync now merges master into qt6-port via `.github/scripts/merge_master_qt6.py` (ci), builds the merge with Build-qt6 (`workflow_call`) from `auto/qt6-port-merge`, fast-forwards qt6-port and only then dispatches CreateRelease; failures just fail the run (job summary has the report); `merge_master_qt6.py --keep` is the local tool for manual merges. In `qt6-port.md`, add that master merges are automated and that `--keep` applies the portable part of a manual merge.
+
+---
+
+## Execution notes (2026-12-07)
+
+Executed with subagent-driven development: one implementer per task, then a spec-compliance review and a code-quality review per task, with fix rounds until both approved. The code-quality reviews checked the code against all 290 consecutive revision pairs of upstream's ported qmake files and against the 13 real CMake files on qt6-port. **The committed code supersedes the code blocks above**; the design document was updated to match. Review-driven changes:
+
+- **Reader (Task 2):** each scope opening is recorded as a statement, so a changed condition of an empty block before `else` is no longer invisible.
+- **Comparison (Task 3):** file lists are compared as sets of plain paths. Upstream's real duplicate cleanup in `pages.pri` (aef875f5) was being reported as removing the files. In a `.pri` a value must start with `$$PWD/`; values with variables, quotes or wildcards are manual; version values must be plain; `listed_paths()` added.
+- **CMake editor (Task 4):** `qmarkdowntextedit/CMakeLists.txt` starts with a UTF-8 BOM that hid its source list, so the BOM is now kept and ignored. Trailing `# comments` are preserved. Only `vesc_tool` target lists are edited. A file is removed from every top-level list. `_sub_token()` raises instead of silently reporting success.
+- **port_change (Task 5):** a removal is kept while a sibling `.pri` of the same CMake file still lists the path (`still_listed`). A removed path that the CMake code still mentions elsewhere is manual (`_mentioned`, including `${VAR}/path`).
+- **Driver (Task 6):** the report names the incoming commit range. Unexpected errors abort the merge (unless `--keep`). Paths are resolved from the repository root. The commit uses `--cleanup=verbatim`. The conflict-marker grep uses literal pathspecs and checks its exit code. `diff -z` is used. Under `--keep` a conflicted CMake file is left to git. Both manual-work footers tell you to release a hand-finished merge yourself.
+- **Workflows (Tasks 8–9):** the `build` job runs with `permissions: contents: read`, and the failure hints are clearer (re-run failed jobs; branch protection).
+- **Final review of the whole implementation:**
+  - `build-qt6.yml` and `android-qt6.yml` checked the APK for a fixed `versionCode='222'`, so the first upstream Android version bump the script ports would have failed every gating build and the release. Both now read `VT_ANDROID_VERSION_ARM64` from the checked-out `CMakeLists.txt`.
+  - The merge job checks "anything to merge?" before running the tests.
+  - A `build_failed` job explains a failed build in that run's summary.
+  - The hand-merge recipe fetches first and uses the run's branch and ref.
+  - CMake files keep their line endings.
+
+ci commits, `2038418c..1c7be3d9`:
+3c2e258a, 545c87a7 (Task 2); ae86e935, 80ad6db0 (Task 3); 78c82bf6, 4cde50fa (Task 4); b4a69998 (Task 5); 3186116b, f606ce10 (Task 6); 05f26ee5 (Task 7); 970acc1c (review hardening); 2fc192e2 (Task 8); c76ab86e, cece02bd (Task 9); a08c85f5, 1c7be3d9 (final review). The suite has 73 tests.
+
+Known limitations, accepted: CMake bracket comments and bracket arguments are read as code; qmake braces inside quotes or function arguments are treated as scopes (only the safe direction is realistic); switching a file list between `=` and `+=` is not detected; under `--keep` a conflicted CMake file's portable edits are reported but not applied; `project(vesc_tool VERSION …)` on qt6-port is not updated by a VT_VERSION bump (nothing reads it today).

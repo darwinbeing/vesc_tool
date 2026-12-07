@@ -67,9 +67,10 @@ Jobs:
 2. **merge** (needs sync; runs only when `VT_REF == master`)
    - Check out `ci` (for the script) and `target` with full history; fetch
      `origin/master` and `origin/qt6-port` (the latter for the replay tests).
-   - Run the script's test suite. A failing test fails the run.
    - If `origin/master` is already an ancestor of `target`: output an empty
-     SHA and finish green. Build and publish are skipped.
+     SHA and finish green. Build and publish are skipped. (Checked first, so
+     that a broken test can only fail runs that have something to merge.)
+   - Run the script's test suite. A failing test fails the run.
    - If the staging branch `auto/<target>-merge` exists and its merge commit's
      parents are exactly (`target` head, `origin/master` head), this exact
      merge was tried before and did not get published: fail with "already
@@ -82,7 +83,13 @@ Jobs:
      If the push is refused (e.g. the merge changes `.github/workflows/`, see
      below), fail with that hint.
 3. **build** (needs merge; only when the SHA is not empty) —
-   `uses: ./.github/workflows/build-qt6.yml` with `vt_ver: <full SHA>`.
+   `uses: ./.github/workflows/build-qt6.yml` with `vt_ver: <full SHA>`, with a
+   read-only token. When it fails, a small `build_failed` job writes to the
+   summary what to do (re-run failed jobs for an outside cause; delete the
+   staging branch after a fix on ci; finish by hand when the merge itself
+   needs a fix). The Android APK checks of Build-qt6 and android-qt6 expect the
+   `VT_ANDROID_VERSION_ARM64` of the checked-out source, so a ported upstream
+   version bump does not fail them.
 4. **publish** (needs merge and build)
    - Move `target` to the SHA with the GitHub API
      (`PATCH repos/<repo>/git/refs/heads/<target>` with `force=false`), which
@@ -160,7 +167,9 @@ into statements: `\` continuations joined, `#` comments and blank lines
 dropped, whitespace normalised. Each statement records its scope: the stack of
 conditions from `cond {` … `}` blocks (including `else`) and `cond:` prefixes
 (chains like `ios: !lispbm:` allowed). Assignments are split into variable,
-operator (`=`, `+=`, `-=`, `*=`, `~=`) and values.
+operator (`=`, `+=`, `-=`, `*=`, `~=`) and values. Each scope opening is also
+recorded as a statement, so that a changed condition is seen even when its
+block holds no statements (`ios {} else {…}` vs `android {} else {…}`).
 
 ### Portable changes
 
@@ -168,16 +177,21 @@ Only statements in the unconditional scope count:
 
 - **File lists:** `SOURCES`, `HEADERS`, `FORMS` (→ the `target_sources` /
   `qt_add_executable` lists) and `RESOURCES` (→ the `vt_add_qrc` list) with
-  `=` or `+=`. A leading `$$PWD/` is stripped; paths are relative to the qmake
-  file's directory, which is also the CMake file's directory. A value that
-  still contains `$$` → manual. Added and removed files are the per-variable
-  multiset difference between the two versions; a rename is a removal plus an
-  addition.
+  `=` or `+=`. A leading `$$PWD/` (or `$${PWD}/`) is stripped; paths are
+  relative to the qmake file's directory, which is also the CMake file's
+  directory. In a `.pri` a value must start with `$$PWD/` (qmake resolves other
+  relative paths from the `.pro` file), and what remains must be a plain path
+  (`[\w./+-]+`: no variables, quotes or wildcards); a changed value that is not
+  → manual. CMake lists behave like sets, so added and removed files are the
+  set differences of the plain paths (SOURCES/HEADERS/FORMS together,
+  RESOURCES apart): dropping a duplicate entry or respelling `$$PWD` is no
+  change, a file moving between SOURCES and HEADERS is no change, and a rename
+  is a removal plus an addition.
 - **Version variables:** a changed value of `VT_VERSION`, `VT_INTRO_VERSION`,
   `VT_CONFIG_VERSION`, `VT_IS_TEST_VERSION`, `VT_ANDROID_VERSION_ARMV7` or
   `VT_ANDROID_VERSION_ARM64` (operator `=`) in `vesc_tool.pro` → replace
   `set(<VAR> <old>)` with `set(<VAR> <new>)` in the root `CMakeLists.txt`.
-  It must match exactly once.
+  It must match exactly once, and the new value must be plain (`[\w.]+`).
 
 ### Everything else is manual
 
@@ -189,9 +203,11 @@ manual:
 
 - any unmerged path other than a modify/delete conflict on a ported file
   (i.e. real code conflicts);
-- a removed or added file that a CMake list inside `if()` holds (a removed
-  file that no CMake list holds needs nothing and is only noted: the root
-  `qt_add_executable` does not list most headers);
+- a removed or added file that a CMake list inside `if()` holds;
+- a removed file that no list the script edits holds but that the CMake code
+  mentions elsewhere (outside comments, e.g. `${CMAKE_CURRENT_SOURCE_DIR}/x.cpp`).
+  A removed file that the CMake file does not mention at all needs nothing and
+  is only noted (the root `qt_add_executable` does not list most headers);
 - a `set()` for a version variable matching zero or several times;
 - a `RESOURCES` change for a CMake file without a top-level `vt_add_qrc` list.
 
@@ -201,7 +217,10 @@ All problems are collected and reported together, not just the first.
 
 Only list blocks at the top level of the CMake file (not inside
 `if()`…`endif()`) are edited: `qt_add_executable(vesc_tool …)`,
-`target_sources(vesc_tool PRIVATE …)` and `vt_add_qrc(…)`.
+`target_sources(vesc_tool PRIVATE …)` and `vt_add_qrc(…)`; lists of other
+targets are ignored. A UTF-8 byte order mark (`qmarkdowntextedit/CMakeLists.txt`
+has one) is kept, and trailing `# comments` on list lines are preserved: only
+the code part of a line is edited.
 
 - **Additions** are grouped by basename (`x.cpp x.h x.ui`). The anchor is the
   nearest preceding entry, in the `--ref` version's list, that is already in
@@ -215,15 +234,21 @@ Only list blocks at the top level of the CMake file (not inside
   some files of the group are already listed, only the missing ones are added,
   to that existing line when it uses the grouped style. A file that is already
   listed is a no-op.
-- **Removals** delete the file from its line; an empty line is removed. In a
-  one-line list (`target_sources(vesc_tool PRIVATE a.cpp a.h)`) files are
-  added and removed on that line.
+- **Removals** delete the file from every top-level list; an emptied line is
+  removed. In a one-line list (`target_sources(vesc_tool PRIVATE a.cpp a.h)`)
+  files are added and removed on that line. A removal is skipped (and noted)
+  when another qmake file mapped to the same CMake file still lists the path
+  in the `--ref` version (the three qmarkdowntextedit `.pri` files share one
+  CMake file).
 
 ### Procedure
 
-1. Check preconditions (exit 2 on failure). If `--ref` is already merged,
-   exit 0.
-2. `git merge --no-ff --no-commit <ref>`.
+1. Resolve the repository root (`-C` may name a subdirectory). Check
+   preconditions (exit 2 on failure). If `--ref` is already merged, exit 0.
+   The report header names the incoming range (`Incoming commits:
+   <base>..<ref> (<n>)`).
+2. `git merge --no-ff --no-commit <ref>`. From here on, any unexpected error
+   aborts the merge (unless `--keep`) and exits 2.
 3. Classify unmerged paths and analyse every changed `.pro`/`.pri`.
 4. If anything is manual: print the report; `git merge --abort` (unless
    `--keep`, which first applies the portable edits); exit 1.
@@ -243,7 +268,10 @@ Only list blocks at the top level of the CMake file (not inside
    ```
 
    The branch names are the short name of `--ref` without `origin/` and the
-   current branch. Without ported changes the body is omitted.
+   current branch. The body lists each conflicted qmake file and what was
+   ported for it (`(nothing to port)` when its change needed no CMake edit); it
+   is omitted when no qmake file conflicted. The message is committed with
+   `--cleanup=verbatim`, so git configuration cannot strip it.
 
 ## Part 3 — Failure handling and testing
 
@@ -258,13 +286,16 @@ Only list blocks at the top level of the CMake file (not inside
 | merge | script or git error (exit 2) | run fails; traceback in the log |
 | merge | same merge already tried | run fails fast, no rebuild (see Part 1) |
 | merge | staging push refused (e.g. `.github/workflows/` changes) | run fails with that hint |
-| build | any platform fails | run fails; `auto/<target>-merge` kept for inspection |
-| publish | target moved during the build (not a fast-forward) | push rejected, run fails; the next run merges onto the new target |
-| publish | merge changes `.github/workflows/` | `GITHUB_TOKEN` push rejected; run fails and the summary names the cause |
+| build | any platform fails | run fails; `auto/<target>-merge` kept for inspection; for an outside cause (no runner) re-run that run's failed jobs |
+| publish | target moved during the build (not a fast-forward) | ref update rejected, run fails; the next run merges onto the new target |
+| publish | merge changes `.github/workflows/`, or branch protection | `GITHUB_TOKEN` ref update rejected; run fails and the summary names the possible causes |
 | publish | CreateRelease dispatch fails | run fails after target advanced; summary says to start CreateRelease by hand |
 
 Every failure retries on the next daily run while `master` is not contained in
-`qt6-port`, except an identical already-tried merge (above).
+`qt6-port`, except an identical already-tried merge (above). A merge finished
+by hand is not released by the daily run (master is then already contained):
+the script's report ends with the `gh workflow run createRelease.yml` command
+to start the release by hand. The `build` job runs with a read-only token.
 
 ### Tests
 
