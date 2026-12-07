@@ -36,6 +36,10 @@ Item {
     property int imuReplies: 0
     property double lastReply: 0
     readonly property bool imuChecked: imuReplies > 25
+    // No IMU reply for a while, as when the VESC sets up the IMU or stores the configuration
+    property bool replyStale: false
+    // The search has its own status, and its type changes stall the replies
+    readonly property bool waiting: !imuChecked || replyStale && !searching
     property int imuType: 0
     property string imuString: "Unknown"
     property var configuratorRestore: ({})
@@ -80,6 +84,12 @@ Item {
     property real liftYaw: 0
     property real capturedYaw: NaN
     property var yawHold: ({ref: 0, start: 0})
+    // 0 lifts the front, 1 and 2 lean onto the left and right side for vehicles that are hard to lift
+    property int yawMode: 0
+    onYawModeChanged: {
+        capturedYaw = NaN
+        yawHold = {ref: 0, start: Date.now(), armed: false}
+    }
 
     // Configurator
     property bool searching: false
@@ -114,9 +124,10 @@ Item {
                 "accel_lowpass_filter_z": mAppConf.getParamDouble("imu_conf.accel_lowpass_filter_z"),
                 "gyro_lowpass_filter": mAppConf.getParamDouble("imu_conf.gyro_lowpass_filter")
             }
-            updateIMUType()
             profileIndex = matchingProfile()
             profileTiles.model = profileTiles.getModel()
+            // After the page is shown, so that the click does not wait for the read
+            Qt.callLater(updateIMUType)
         } else if (page === pages.gyro) {
             gyroWindow = []
             gyroMean = null
@@ -282,7 +293,8 @@ Item {
     function updateYaw() {
         var a = acc()
         var tilt = liftTilt()
-        liftYaw = Math.atan2(a[1], -a[0]) * 180 / pi
+        // In the right-handed IMU frame the front is 90° from the raised side
+        liftYaw = ((Math.atan2(a[1], -a[0]) * 180 / pi + [0, -90, 90][yawMode] + 540) % 360) - 180
         if (!yawHold.armed || tilt < 25 || tilt > 80 || Math.abs(((liftYaw - yawHold.ref + 540) % 360) - 180) >= 2) {
             yawHold = {ref: liftYaw, start: Date.now(), armed: yawHold.armed || tilt < 15}
         } else if (Date.now() - yawHold.start > 1500) {
@@ -340,8 +352,9 @@ Item {
         searchType = 1
         mAppConf.updateParamEnum("imu_conf.type", searchType)
         mCommands.setAppConfNoStore()
-        updateIMUType()
+        // The internal type read waits for the VESC, the click and the status text do not
         searching = true
+        Qt.callLater(updateIMUType)
         searchTimer.start()
     }
 
@@ -360,7 +373,6 @@ Item {
 
     function stopSearch(found) {
         searchTimer.stop()
-        searching = false
         if (!found) {
             mAppConf.updateParamEnum("imu_conf.type", configuratorRestore.type)
         }
@@ -370,6 +382,8 @@ Item {
         if (profileIndex >= 0) {
             applyProfile(profileIndex)
         }
+        // Only now, so that the stalled replies of the type change above show no overlay
+        searching = false
     }
 
     Timer {
@@ -424,7 +438,8 @@ Item {
 
         onTriggered: {
             // Frozen readings would pass every steadiness test
-            if (Date.now() - lastReply > 300) {
+            replyStale = Date.now() - lastReply > 300
+            if (replyStale) {
                 workingIMU = false
             }
             if (stackLayout.currentIndex === pages.gyro) {
@@ -747,7 +762,7 @@ Item {
                         step: "Step " + (calAxis + 1) + " of 2"
                         hint: calAxis === 0 ? "Level is the pose the IMU reports as 0\u00B0 roll and pitch, normally the riding pose, see the examples. " +
                                               "Save takes it once it holds still." :
-                                              "The front is the end that reads positive pitch when lifted. The yaw is taken once the lift holds still, Save stores the level and the yaw, Cancel discards both."
+                                              "The front is the end that reads positive pitch when lifted. Lift the front, or lean it onto a side if that is easier. The yaw is taken once it holds still, Save stores the level and the yaw, Cancel discards both."
                     }
                     // The examples under the rows, beside the trace on landscape phones
                     ColumnLayout {
@@ -764,12 +779,26 @@ Item {
                                                           liftTilt() >= 25 ? liftYaw.toFixed(0) + "\u00B0" : ""]
                             results: calResults
                             instructions: ["Set it in the pose that should read 0\u00B0 roll and pitch, usually how it sits when ridden, and let go",
-                                "Rest the back on the ground and lift the front <font color=\"" + Utility.getAppHexColor("warningText") +
-                                "\">25\u00B0 or more</font>, keeping it straight"]
+                                (yawMode === 0 ? "Rest the back on the ground and lift the front " :
+                                                 "Lean it onto its " + (yawMode === 1 ? "left" : "right") + " side, as seen riding forward, ") +
+                                "<font color=\"" + Utility.getAppHexColor("warningText") +
+                                "\">25\u00B0 or more</font>, keeping " + (yawMode === 0 ? "it straight" : "the front level")]
+                        }
+                        RowLayout {
+                            visible: calAxis === 1
+                            Repeater {
+                                model: ["Lift front", "Lean left", "Lean right"]
+                                RadioButton {
+                                    text: modelData
+                                    checked: yawMode === index
+                                    onClicked: yawMode = index
+                                }
+                            }
                         }
                         LevelExamples {
                             Layout.fillWidth: true
                             lift: calAxis === 1
+                            lean: calAxis === 1 ? yawMode : 0
                         }
                     }
                     ColumnLayout {
@@ -797,6 +826,7 @@ Item {
                             tilt: liftTilt()
                             yawOffset: isNaN(capturedYaw) ? liftYaw : capturedYaw
                             captured: !isNaN(capturedYaw)
+                            raised: ["Front", "Right side", "Left side"][yawMode]
                         }
                         // The desktop has it at the bottom
                         Button {
@@ -957,6 +987,67 @@ Item {
             }
         }
 
+        // Over the steps and live values, the keys below stay usable to cancel
+        Rectangle {
+            anchors.fill: parent
+            // Kept up a moment after the wait, so that short gaps in the replies do not flicker it
+            visible: waiting || hideDelay.running
+
+            Timer {
+                id: hideDelay
+                interval: 600
+            }
+            Connections {
+                target: topItem
+                function onWaitingChanged() {
+                    if (!waiting) {
+                        hideDelay.restart()
+                    }
+                }
+            }
+            color: Utility.getAppHexColor("overlay")
+
+            MouseArea {
+                anchors.fill: parent
+                hoverEnabled: true
+                onWheel: (wheel) => wheel.accepted = true
+            }
+
+            Rectangle {
+                anchors.centerIn: parent
+                width: Math.min(parent.width - 32, 320)
+                height: busyColumn.implicitHeight + 48
+                radius: 20
+                color: Utility.getAppHexColor("cardBackground")
+                border.color: Utility.getAppHexColor("raisedBackground")
+
+                ColumnLayout {
+                    id: busyColumn
+                    anchors.centerIn: parent
+                    width: parent.width - 48
+                    spacing: 16
+
+                    BusyIndicator {
+                        Layout.alignment: Qt.AlignHCenter
+                        running: waiting
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.Wrap
+                        font.weight: Font.Medium
+                        color: Utility.getAppHexColor("titleText")
+                        // Kept while the overlay stays up after the wait
+                        Binding on text {
+                            when: waiting
+                            restoreMode: Binding.RestoreNone
+                            value: !imuChecked ? "Checking IMU\u2026" : "Waiting for the VESC\u2026"
+                        }
+                    }
+                }
+            }
+        }
+
 
         footer: RowLayout {
             spacing: 0
@@ -992,8 +1083,11 @@ Item {
                         dialog.close()
                         openTimer.stop()
                     } else if(stackLayout.currentIndex === pages.configurator){
+                        // Not stopSearch, its type read would hold up the cancel for up to 2 s
                         if (searching) {
-                            stopSearch(false)
+                            searchTimer.stop()
+                            searching = false
+                            mAppConf.updateParamEnum("app_to_use", searchPreviousApp)
                         }
                         mAppConf.updateParamEnum("imu_conf.type", configuratorRestore.type)
                         mAppConf.updateParamInt("imu_conf.sample_rate_hz", configuratorRestore.sample_rate_hz)
