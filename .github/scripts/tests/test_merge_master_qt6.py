@@ -1,0 +1,88 @@
+"""Tests for merge_master_qt6.py.
+
+Run: python3 -m unittest discover -s .github/scripts/tests -v
+The replay tests need the vesc_tool history: they use $VT_REPO, or else the
+repository this file is in, and skip merges that are not in it.
+"""
+import contextlib
+import io
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import textwrap
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+import merge_master_qt6 as m  # noqa: E402
+
+os.environ.pop("GITHUB_STEP_SUMMARY", None)  # keep test reports out of CI summaries
+for _k, _v in (("GIT_AUTHOR_NAME", "test"), ("GIT_AUTHOR_EMAIL", "test@example.com"),
+               ("GIT_COMMITTER_NAME", "test"), ("GIT_COMMITTER_EMAIL", "test@example.com")):
+    os.environ.setdefault(_k, _v)
+
+
+def git(repo, *args, check=True):
+    p = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True)
+    if check and p.returncode:
+        raise AssertionError(f"git {' '.join(args)}: {p.stderr}")
+    return p.stdout.strip()
+
+
+def run_main(*argv):
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+        rc = m.main(list(argv))
+    return rc, out.getvalue()
+
+
+def d(text):
+    return textwrap.dedent(text).lstrip("\n")
+
+
+class ReadQmakeTest(unittest.TestCase):
+    def test_continuations_and_comments(self):
+        stmts = m.read_qmake(d("""
+            SOURCES += a.cpp \\
+            #    b.cpp \\
+                c.cpp # trailing
+            """))
+        self.assertEqual(len(stmts), 1)
+        self.assertEqual(stmts[0].var, "SOURCES")
+        self.assertEqual(stmts[0].op, "+=")
+        self.assertEqual(stmts[0].values, ("a.cpp", "c.cpp"))
+
+    def test_scopes(self):
+        stmts = m.read_qmake(d("""
+            ios {
+                QT += location
+            } else {
+                QT += printsupport
+            }
+            win32: !mingw: LIBS += -lole32
+            A = 1
+            """))
+        self.assertEqual([s.scope for s in stmts],
+                         [("ios",), ("else",), ("win32", "!mingw"), ()])
+        self.assertEqual(stmts[2].text, "LIBS += -lole32")
+
+    def test_dollar_brace_is_not_a_scope(self):
+        (s,) = m.read_qmake("TARGET = $${NAME}_x\n")
+        self.assertEqual((s.scope, s.values), ((), ("$${NAME}_x",)))
+
+    def test_value_with_equals_sign(self):
+        (s,) = m.read_qmake("DEFINES += VT_VERSION=$$VT_VERSION\n")
+        self.assertEqual((s.var, s.op, s.values), ("DEFINES", "+=", ("VT_VERSION=$$VT_VERSION",)))
+
+    def test_function_call_is_not_an_assignment(self):
+        (s,) = m.read_qmake("include(lispBM/lispbm.pri)\n")
+        self.assertIsNone(s.var)
+        self.assertEqual(s.text, "include(lispBM/lispbm.pri)")
+
+    def test_unbalanced_braces(self):
+        with self.assertRaises(m.QmakeError):
+            m.read_qmake("ios {\nA = 1\n")
+        with self.assertRaises(m.QmakeError):
+            m.read_qmake("}\n")
