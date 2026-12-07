@@ -2,9 +2,11 @@ name: Build-qt6
 
 # Compile check of the Qt6 (CMake) source on all six platforms: Linux,
 # Windows (clang-cl preset), Android, macOS arm64 + x86_64 and iOS. Publishes
-# nothing. Manual only (a full run takes ~40 minutes and Apple Silicon runners
-# are often unavailable); it lives on the default branch because GitHub only
-# dispatches workflows from there. Start it from the Actions tab or with
+# nothing. Started by hand (a full run takes ~40 minutes and Apple Silicon
+# runners are often unavailable) or called by upstream-sync.yaml to verify an
+# automatic merge of master into qt6-port before qt6-port is moved to it. It
+# lives on the default branch because GitHub only dispatches workflows from
+# there. Start it from the Actions tab or with
 #   gh workflow run build-qt6.yml --ref ci -f vt_ver=qt6-port
 on:
   workflow_dispatch:
@@ -23,6 +25,17 @@ on:
           - macos-26-intel
           - macos-26
           - native
+  workflow_call:
+    inputs:
+      vt_ver:
+        description: "VESC Tool branch, tag or full 40-character SHA to build"
+        required: true
+        type: string
+      mac_runner:
+        description: "macos-26-intel (default), macos-26 or native, as for workflow_dispatch"
+        required: false
+        default: "macos-26-intel"
+        type: string
 
 # A new run for the same source replaces one still in progress.
 concurrency:
