@@ -137,27 +137,36 @@ jobs:
         run: |
           git config --global user.name 'github-actions[bot]'
           git config --global user.email '41898282+github-actions[bot]@users.noreply.github.com'
-      - name: Test the merge script
-        env:
-          VT_REPO: ${{ github.workspace }}/src
-        run: python3 -m unittest discover -s ci/.github/scripts/tests -v
-      - name: Merge
-        id: merge
+      - name: Anything to merge?
+        id: todo
         working-directory: src
         run: |
           set -euo pipefail
           git fetch -q origin master
           MASTER=$(git rev-parse origin/master)
-          HEAD_SHA=$(git rev-parse HEAD)
-          if git merge-base --is-ancestor "$MASTER" "$HEAD_SHA"; then
+          if git merge-base --is-ancestor "$MASTER" HEAD; then
             echo "master ($MASTER) is already in $TARGET, nothing to do." | tee -a "$GITHUB_STEP_SUMMARY"
-            echo "sha=" >> "$GITHUB_OUTPUT"
-            exit 0
+            echo "merge=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "merge=true" >> "$GITHUB_OUTPUT"
           fi
+      - name: Test the merge script
+        if: steps.todo.outputs.merge == 'true'
+        env:
+          VT_REPO: ${{ github.workspace }}/src
+        run: python3 -m unittest discover -s ci/.github/scripts/tests -v
+      - name: Merge
+        id: merge
+        if: steps.todo.outputs.merge == 'true'
+        working-directory: src
+        run: |
+          set -euo pipefail
+          MASTER=$(git rev-parse origin/master)
+          HEAD_SHA=$(git rev-parse HEAD)
           if git fetch -q origin "+refs/heads/$STAGING:refs/remotes/origin/$STAGING" 2>/dev/null; then
             PARENTS=$(git rev-list --parents -n 1 "origin/$STAGING" | cut -d' ' -f2-)
             if [ "$PARENTS" = "$HEAD_SHA $MASTER" ]; then
-              echo "This merge ($TARGET $HEAD_SHA + master $MASTER) was tried before and not published, see the earlier failed run. If its build failed for an outside reason (e.g. no runner), re-run that run's failed jobs; to merge again from scratch, delete the branch $STAGING." | tee -a "$GITHUB_STEP_SUMMARY"
+              echo "This merge ($TARGET $HEAD_SHA + master $MASTER) was tried before and not published, see the earlier failed run. If its build failed for an outside reason (e.g. no runner), re-run that run's failed jobs (a re-run uses that run's workflow files); if the fix is on ci, delete the branch $STAGING so that the next run merges again from scratch." | tee -a "$GITHUB_STEP_SUMMARY"
               exit 1
             fi
           fi
@@ -178,6 +187,18 @@ jobs:
     uses: ./.github/workflows/build-qt6.yml
     with:
       vt_ver: ${{ needs.merge.outputs.sha }}
+
+  build_failed:
+    name: Explain a failed build
+    needs: [merge, build]
+    if: failure() && needs.build.result == 'failure'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Explain
+        env:
+          SHA: ${{ needs.merge.outputs.sha }}
+        run: |
+          echo "Build-qt6 failed on the merge $SHA (branch $STAGING); $TARGET was not changed. For an outside cause (e.g. no runner) re-run this run's failed jobs. If ci needs a fix, push it and delete the branch $STAGING so that the next run merges and builds again. If the merge itself needs a fix, finish it by hand with merge_master_qt6.py --keep." | tee -a "$GITHUB_STEP_SUMMARY"
 
   publish:
     name: Fast-forward the target branch and release

@@ -725,7 +725,8 @@ def _resolve(repo: Repo, report: Report, ref: str, branch: str, base: str,
         else:
             change = compare_qmake(path, repo.show(base, path), repo.show(ref_sha, path))
             if change.cmake not in cmakes:
-                with open(os.path.join(repo.path, change.cmake), encoding="utf-8") as f:
+                with open(os.path.join(repo.path, change.cmake), encoding="utf-8",
+                          newline="") as f:
                     text = f.read()
                 cmakes[change.cmake] = (text, CMakeLists(text))
             still = set()
@@ -742,7 +743,8 @@ def _resolve(repo: Repo, report: Report, ref: str, branch: str, base: str,
         unmerged = repo.unmerged()
         for path, (old, cm) in cmakes.items():
             if cm.text() != old and path not in unmerged:
-                with open(os.path.join(repo.path, path), "w", encoding="utf-8") as f:
+                with open(os.path.join(repo.path, path), "w", encoding="utf-8",
+                          newline="") as f:
                     f.write(cm.text())
                 repo.run("add", "--", path)
         for change in changes:
@@ -758,9 +760,9 @@ def _resolve(repo: Repo, report: Report, ref: str, branch: str, base: str,
         else:
             repo.run("merge", "--abort")
             report.footer += [
-                "The merge was aborted. To finish it by hand in a qt6-port checkout:",
-                "  git checkout qt6-port && git pull --ff-only",
-                "  python3 ../vesc_tool-ci/.github/scripts/merge_master_qt6.py --keep",
+                f"The merge was aborted. To finish it by hand in a checkout of {branch}:",
+                f"  git fetch origin && git checkout {branch} && git pull --ff-only",
+                f"  python3 ../vesc_tool-ci/.github/scripts/merge_master_qt6.py --keep --ref {ref}",
                 "  (resolve what is listed above, then git commit)"] + _HAND_MERGE_RELEASE
         report.emit()
         return 1
