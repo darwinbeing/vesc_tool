@@ -554,6 +554,65 @@ class MergeTest(unittest.TestCase):
         self.assertEqual(self.read("widgets/CMakeLists.txt"),
                          "target_sources(vesc_tool PRIVATE\n    a.cpp a.h\n)\n")
 
+    def test_ignored_files_are_skipped_and_unknown_ones_are_manual(self):
+        self.write("application/template/application.pro", "SOURCES += x.cpp\n")
+        self.write("foo/foo.pri", "SOURCES += $$PWD/foo.cpp\n")
+        self.commit("template and foo")
+        self.on_qt6_port()
+        rc, out = run_main("-C", self.repo)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("foo/foo.pri: a .pro/.pri file that is not in the file table "
+                      "was added upstream", out)
+        self.assertNotIn("application.pro", out)
+
+    def test_ported_file_deleted_upstream_is_manual(self):
+        git(self.repo, "rm", "-q", "widgets/widgets.pri")
+        self.commit("drop widgets.pri")
+        self.on_qt6_port()
+        rc, out = run_main("-C", self.repo)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("widgets/widgets.pri was deleted upstream", out)
+        self.assertFalse(self.merge_in_progress())
+
+    def test_dry_run_with_manual_work(self):
+        self.write("widgets/widgets.pri", self.read("widgets/widgets.pri") + "DEFINES += X\n")
+        self.commit("define")
+        head = self.on_qt6_port()
+        rc, out = run_main("-C", self.repo, "--dry-run")
+        self.assertEqual(rc, 1, out)
+        self.assertFalse(self.merge_in_progress())
+        self.assertEqual(git(self.repo, "rev-parse", "HEAD"), head)
+
+    def test_report_names_the_incoming_commits_and_the_local_steps(self):
+        from unittest import mock
+        self.write("widgets/widgets.pri", self.read("widgets/widgets.pri") + "DEFINES += X\n")
+        self.commit("define")
+        self.on_qt6_port()
+        fd, summary = tempfile.mkstemp()
+        os.close(fd)
+        self.addCleanup(os.remove, summary)
+        with mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": summary}):
+            rc, out = run_main("-C", self.repo)
+        self.assertEqual(rc, 1, out)
+        base = git(self.repo, "merge-base", "master", "qt6-port")[:8]
+        tip = git(self.repo, "rev-parse", "master")[:8]
+        self.assertIn(f"Incoming commits: {base}..{tip} (1)", out)
+        self.assertIn("merge_master_qt6.py --keep", out)
+        with open(summary) as f:
+            self.assertIn(f"Incoming commits: {base}..{tip} (1)", f.read())
+
+    def test_unexpected_error_aborts_the_merge(self):
+        from unittest import mock
+        self.upstream_adds_b()
+        head = self.on_qt6_port()
+        with mock.patch.object(m, "port_change", side_effect=RuntimeError("boom")):
+            rc, out = run_main("-C", self.repo)
+        self.assertEqual(rc, 2, out)
+        self.assertIn("RuntimeError: boom", out)
+        self.assertFalse(self.merge_in_progress())
+        self.assertEqual(git(self.repo, "rev-parse", "HEAD"), head)
+        self.assertEqual(git(self.repo, "status", "--porcelain", "--untracked-files=no"), "")
+
     def test_tracked_changes_are_an_error(self):
         self.upstream_adds_b()
         self.on_qt6_port()

@@ -670,6 +670,8 @@ def merge(repo: Repo, ref: str, dry_run: bool, keep: bool) -> int:
         report.emit()
         return 0
     base = repo.out("merge-base", head_sha, ref_sha)
+    count = repo.out("rev-list", "--count", f"{base}..{ref_sha}")
+    report.header += f"\nIncoming commits: {base[:8]}..{ref_sha[:8]} ({count})"
     changed = []
     for line in repo.out("diff", "--no-renames", "--name-status", base, ref_sha,
                          "--", "*.pro", "*.pri").splitlines():
@@ -679,7 +681,19 @@ def merge(repo: Repo, ref: str, dry_run: bool, keep: bool) -> int:
     p = repo.run("merge", "--no-ff", "--no-commit", ref_sha, check=False)
     if not repo.ok("rev-parse", "-q", "--verify", "MERGE_HEAD"):
         raise GitError(f"git merge failed: {p.stderr.strip() or p.stdout.strip()}")
+    try:
+        return _resolve(repo, report, ref, branch, base, ref_sha, changed, dry_run, keep)
+    except Exception:
+        # Never leave a half-done merge behind, unless --keep asked for one.
+        if not keep and repo.ok("rev-parse", "-q", "--verify", "MERGE_HEAD"):
+            repo.run("merge", "--abort", check=False)
+        raise
 
+
+def _resolve(repo: Repo, report: Report, ref: str, branch: str, base: str,
+             ref_sha: str, changed: list, dry_run: bool, keep: bool) -> int:
+    """Classify the merge in progress, port what can be ported, and finish:
+    commit (0), or abort or keep it and report the manual work (1)."""
     ported_conflicts = set()
     for path, stages in sorted(repo.unmerged().items()):
         if path in PORTED and stages == {1, 3}:
