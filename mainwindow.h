@@ -24,6 +24,7 @@
 #include <QLabel>
 #include <QTimer>
 #include <QElapsedTimer>
+#include <QDeadlineTimer>
 #include <QProcess>
 #include <QSettings>
 #include <QMap>
@@ -189,6 +190,7 @@ private:
     QWidget *mScrim;
     QLabel *mStatusLabel;
     int mStatusInfoTime;
+    QDeadlineTimer mEstopDeadline;
     bool mKeyLeft;
     bool mKeyRight;
     // Up, Down or PageDown is held and its current command is running
