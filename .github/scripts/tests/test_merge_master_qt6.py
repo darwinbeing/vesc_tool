@@ -515,6 +515,17 @@ class MergeTest(unittest.TestCase):
         self.assertEqual(rc, 1, out)
         self.assertIn("lispBM/lispbm.pri changed upstream", out)
 
+    def test_bytecode_compiler_pri_is_mirrored(self):
+        # vesc_tool.pro includes lispBM/lbmc.pri outside its lispbm block;
+        # CMakeLists.txt copies its file list by hand, like lispbm.pri.
+        self.write("lispBM/lbmc.pri", "SOURCES += $$LBMC/lbmc.c\n")
+        self.commit("lbmc")
+        self.on_qt6_port()
+        rc, out = run_main("-C", self.repo)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("lispBM/lbmc.pri changed upstream; CMakeLists.txt mirrors it", out)
+        self.assertNotIn("not in the file table", out)
+
     def test_file_moved_between_pri_files_of_one_cmake_file_stays(self):
         q = "qmarkdowntextedit/qmarkdowntextedit-"
         self.write(q + "headers.pri", "HEADERS += $$PWD/a.h\n")
@@ -700,6 +711,12 @@ class ReplayTest(unittest.TestCase):
     def test_6ef048a6_code_conflicts(self):
         self.replay("6ef048a6", 1, ["mainwindow.ui", "preferences.cpp", "preferences.h",
                                     "mobile/CustomGaugeV2.qml"])
+
+    def test_ea497cdf_bytecode_compiler(self):
+        self.replay("ea497cdf", 1, ["lispBM/lbmc.pri changed upstream; CMakeLists.txt mirrors it",
+                                    "+include(lispBM/lbmc.pri)",
+                                    "+ lispbytecode.cpp lispbytecode.h",
+                                    "- pageswdprog.cpp pageswdprog.h pageswdprog.ui"])
 
     def test_23764ac6_version_800(self):
         self.replay("23764ac6", 1, ["VT_VERSION 7.01 -> 8.00", "preferences.ui",

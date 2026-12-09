@@ -50,7 +50,7 @@ PORTED = {
     "qmarkdowntextedit/qmarkdowntextedit-sources.pri": "qmarkdowntextedit/CMakeLists.txt",
 }
 # Kept on qt6-port, but CMakeLists.txt copies their content by hand.
-MIRRORED = {"lispBM/lispbm.pri", "ios/live_activity.pri"}
+MIRRORED = {"lispBM/lispbm.pri", "lispBM/lbmc.pri", "ios/live_activity.pri"}
 # Not part of the build.
 IGNORED = {
     "application/template/application.pro",
