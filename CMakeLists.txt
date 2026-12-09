@@ -54,6 +54,11 @@ endif()
 #     libraries, and the "full" extraction calls into the platform plugin
 #     (UnsatisfiedLinkError in ExtractStyle.extractNativeChunkInfo20).
 #     "minimal" is what the manifest itself recommends for Qt Quick Controls 2.
+#   - NDEBUG in release builds (CMake's Release default), so assert() is
+#     compiled out, as usual for release builds. Upstream's qmake defines it on
+#     Windows only (in its cross-build mkspec), so on Android, Linux and macOS
+#     a failing assert() in the bundled C code (LispBM, esp32 flasher,
+#     heatshrink) aborts upstream's builds.
 option(VT_ENABLE_CANBUS "Enable CAN bus support (Qt SerialBus). May conflict with static builds." ON)
 
 # --- Qt 6 ---
@@ -502,12 +507,15 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
 endif()
 
 # Release optimization as in upstream's qmake builds: -O2 (CMake's Release
-# uses -O3), -Oz on Android (android-clang mkspec), and on macOS -O2 -g
-# (vesc_tool.pro: macx uses the RELEASE_WITH_DEBUGINFO flags). The last -O
-# option wins, so these override CMake's defaults. clang-cl keeps CMake's /O2.
-# iOS is left to the Xcode settings.
+# uses -O3), on macOS -O2 -g (vesc_tool.pro: macx uses the
+# RELEASE_WITH_DEBUGINFO flags), and on Android -O2 for arm64-v8a but -Oz for
+# armeabi-v7a: qmake's android/default_pre.prf sets optimize_size (and -mthumb,
+# which the NDK sets as well) for armeabi-v7a only. The android-clang mkspec's
+# own -Oz does not reach the release flags, which gcc-base.conf has already
+# expanded to -O2. The last -O option wins, so these override CMake's
+# defaults. clang-cl keeps CMake's /O2. iOS is left to the Xcode settings.
 if(NOT MSVC AND NOT IOS)
-    if(ANDROID)
+    if(ANDROID AND ANDROID_ABI STREQUAL "armeabi-v7a")
         set(VT_RELEASE_OPT -Oz)
     else()
         set(VT_RELEASE_OPT -O2)
