@@ -355,6 +355,14 @@ if(ANDROID)
     # OpenSSL for the TLS backend (upstream: none, see the top).
     vt_android_openssl(vesc_tool)
 
+    # Qt's CMake deploys only the plugins of modules the app links, while
+    # qmake's androiddeployqt also deploys those of modules that only the QML
+    # imports. Link the two that need plugins at run time: QtLocation (the
+    # geoservices plugins: the "osm" map in mobile/LogAnalysis.qml) and Qt3D
+    # (renderers, geometry loaders, scene parsers: mobile/Vesc3DView.qml).
+    find_package(Qt6 REQUIRED COMPONENTS Location 3DRender)
+    target_link_libraries(vesc_tool PRIVATE Qt6::Location Qt6::3DRender)
+
     # Ride session bridge to RideService.java (matches vesc_tool.pro android:).
     target_sources(vesc_tool PRIVATE android/ridebridge.cpp)
     # QtCore private API (qandroidextras_p.h) — vesc_tool.pro: android: QT += core-private
