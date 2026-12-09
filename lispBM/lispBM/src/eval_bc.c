@@ -194,13 +194,13 @@ static inline bool decode_chunk(lbm_value v, bc_chunk_t *c) {
   return true;
 }
 
-static noreturn void bc_malformed(eval_context_t *ctx, lbm_uint sp, lbm_value at) {
+static __attribute__((__noreturn__)) void bc_malformed(eval_context_t *ctx, lbm_uint sp, lbm_value at) {
   ctx->K.sp = sp;
   lbm_set_error_reason((char*)bc_error_str_malformed);
   lbm_eval_error(ENC_SYM_EERROR, at);
 }
 
-static noreturn void bc_stack_error(eval_context_t *ctx, lbm_uint sp) {
+static __attribute__((__noreturn__)) void bc_stack_error(eval_context_t *ctx, lbm_uint sp) {
   ctx->K.sp = sp;
   lbm_eval_error(ENC_SYM_STACK_ERROR, ENC_SYM_NIL);
 }
