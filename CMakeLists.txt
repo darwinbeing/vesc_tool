@@ -223,7 +223,12 @@ target_compile_definitions(vesc_tool PRIVATE HAS_POS)
 
 if(WIN32)
     target_compile_definitions(vesc_tool PRIVATE _USE_MATH_DEFINES)
-    set_target_properties(vesc_tool PROPERTIES WIN32_EXECUTABLE ON)
+    # Qt's CMake embeds an application manifest (Windows 10/11, long paths,
+    # asInvoker); without this its identity would be the placeholder
+    # com.yourcompany.vesc_tool. Same id as the iOS bundle.
+    set_target_properties(vesc_tool PROPERTIES
+        WIN32_EXECUTABLE ON
+        QT_WINDOWS_APP_PROJECT_IDENTIFIER com.vesc-project.vesc-tool)
 
     # Touchpad paging on Windows (matches vesc_tool.pro win32).
     target_sources(vesc_tool PRIVATE wintouchpad.cpp wintouchpad.h)
