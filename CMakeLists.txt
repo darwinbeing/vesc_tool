@@ -290,15 +290,19 @@ endif()
 # on upload, built also without the Virtual VESC (matches lispBM/lbmc.pri,
 # which vesc_tool.pro includes outside its lispbm block).
 set(VT_LBMC ${CMAKE_CURRENT_SOURCE_DIR}/lispBM/lispBM/utils/lbmc)
-target_sources(vesc_tool PRIVATE
+set(VT_LBMC_SOURCES
     ${VT_LBMC}/lbmc.c
     ${VT_LBMC}/lbmc_builtins.c
     ${VT_LBMC}/lbmc_number.c
     ${VT_LBMC}/lbmc_disasm.c
     ${VT_LBMC}/lbmc_peephole.c
     ${VT_LBMC}/lbmc_rules.c)
-target_include_directories(vesc_tool PRIVATE
-    $<$<COMPILE_LANGUAGE:C>:${CMAKE_CURRENT_SOURCE_DIR}/lispBM/lispBM/include>)
+target_sources(vesc_tool PRIVATE ${VT_LBMC_SOURCES})
+# The include path is for these C files only (lbmc.pri: QMAKE_CFLAGS). It is set
+# per source file, not with $<COMPILE_LANGUAGE:C>: the Xcode generator (iOS)
+# cannot apply include directories per language and drops them.
+set_source_files_properties(${VT_LBMC_SOURCES} PROPERTIES
+    INCLUDE_DIRECTORIES ${CMAKE_CURRENT_SOURCE_DIR}/lispBM/lispBM/include)
 
 if(ANDROID)
     # Mobile QML GUI. PrintSupport is available on Android (matches vesc_tool.pro
