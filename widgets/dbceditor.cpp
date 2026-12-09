@@ -322,8 +322,6 @@ DbcEditor::DbcEditor(QWidget *parent) :
         }
     });
 
-    ui->msgTable->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
-    ui->sigTable->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
     ui->sigTable->horizontalHeader()->setSectionResizeMode(SigValue, QHeaderView::Fixed);
     ui->sigTable->setColumnWidth(SigValue, 110);
     ui->sigTable->horizontalHeaderItem(SigValue)->setToolTip(tr("The value in the frame that came last. A value can be typed to send it."));
@@ -574,6 +572,7 @@ void DbcEditor::updateMessages(int select)
             updateMessageRow(i);
         }
         ui->msgTable->setCurrentCell(qMax(0, qMin(select, mDbc.messages.size() - 1)), 0);
+        ui->msgTable->resizeColumnsToContents();
     }
 
     on_filterEdit_textChanged(ui->filterEdit->text());
@@ -604,6 +603,8 @@ void DbcEditor::updateSignals()
     for (int i = 0;msg && i < msg->sigs.size();i++) {
         updateSignalRow(i);
     }
+    ui->sigTable->resizeColumnsToContents();
+    ui->sigTable->setColumnWidth(SigValue, 110);
 
     updateDetails();
 }

@@ -134,6 +134,8 @@ qt_add_executable(vesc_tool
     main.cpp
     bleuartdummy.cpp
     codeloader.cpp
+    lispbytecode.cpp
+    lispbytecode.h
     mainwindow.cpp
     boardsetupwindow.cpp
     packet.cpp
@@ -283,6 +285,20 @@ if(VT_ENABLE_LISPBM)
         $<$<COMPILE_LANGUAGE:C>:${VT_LBM}/repl>
         ${VT_LBM}/platform/qt5/include)
 endif()
+
+# The LispBM bytecode compiler that lispbytecode.cpp uses to compile the code
+# on upload, built also without the Virtual VESC (matches lispBM/lbmc.pri,
+# which vesc_tool.pro includes outside its lispbm block).
+set(VT_LBMC ${CMAKE_CURRENT_SOURCE_DIR}/lispBM/lispBM/utils/lbmc)
+target_sources(vesc_tool PRIVATE
+    ${VT_LBMC}/lbmc.c
+    ${VT_LBMC}/lbmc_builtins.c
+    ${VT_LBMC}/lbmc_number.c
+    ${VT_LBMC}/lbmc_disasm.c
+    ${VT_LBMC}/lbmc_peephole.c
+    ${VT_LBMC}/lbmc_rules.c)
+target_include_directories(vesc_tool PRIVATE
+    $<$<COMPILE_LANGUAGE:C>:${CMAKE_CURRENT_SOURCE_DIR}/lispBM/lispBM/include>)
 
 if(ANDROID)
     # Mobile QML GUI. PrintSupport is available on Android (matches vesc_tool.pro

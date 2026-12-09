@@ -35,7 +35,6 @@ target_sources(vesc_tool PRIVATE
     pagegpd.cpp pagegpd.h pagegpd.ui
     pageexperiments.cpp pageexperiments.h pageexperiments.ui
     pageimu.cpp pageimu.h pageimu.ui
-    pageswdprog.cpp pageswdprog.h pageswdprog.ui
     pageappimu.cpp pageappimu.h pageappimu.ui
     pageloganalysis.cpp pageloganalysis.h pageloganalysis.ui
 )
