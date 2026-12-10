@@ -242,7 +242,7 @@ struct Compiler {
         auto head = f->elems[0]->name;
         auto val = f->elems[2];
         if (head == "defmacro" ||
-                (head == "define" && val->kind == LBMC_NODE_LIST &&
+                ((head == "define" || head == "def") && val->kind == LBMC_NODE_LIST &&
                  !val->elems.empty() && val->elems[0]->name == "macro")) {
             macros.insert(f->elems[1]->name);
         }
@@ -418,7 +418,7 @@ LispBytecode LispBytecode::compile(const QString &program, const QString &tag, Q
 
         if (c.fn.compiled) {
             c.text = QString("(define %1 (list 'bytecode %2 %3 %4))").
-                    arg(c.fn.name, tag, c.fn.consts).arg(lbc.size()).toUtf8();
+                    arg(c.fn.name, tag, c.fn.consts, QString::number(lbc.size())).toUtf8();
             lbc.append(c.fn.code);
         }
 
