@@ -100,6 +100,9 @@ CANListItem::CANListItem(FW_RX_PARAMS p,
     }
 
     mIconLabel->setScaledContents(true);
+    // Once, as the font of the item differs between the times the icon is set again on a selection change
+    int iconSize = QFontMetrics(font()).height() * 1.1;
+    mIconLabel->setFixedSize(iconSize, iconSize);
 
     setName(name);
     setIcon(icon);
@@ -140,11 +143,6 @@ void CANListItem::setIcon(const QString &path)
     mIconPath = path;
     if (!path.isEmpty()) {
         mIconLabel->setPixmap(Utility::tinted(QPixmap(path), Utility::getAppQColor(property("selected").toBool() ? "accentText" : "mutedText")));
-
-        QFontMetrics fm(this->font());
-        int height = fm.height()*1.1;
-
-        mIconLabel->setFixedSize(height, height);
     } else {
         mIconLabel->setPixmap(QPixmap());
     }
