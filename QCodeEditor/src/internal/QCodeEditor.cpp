@@ -217,18 +217,21 @@ void QCodeEditor::highlightParenthesis(
 
     m_highlightedBlock.clear();
 
-    // Brackets in strings and comments do not count
+    // Brackets in strings do not count, and brackets in comments only match each other so
+    // that commented out code can be highlighted with ctrl and run with ctrl+r
+    enum class Kind { Code, String, Comment };
     auto string = m_syntaxStyle->getFormat("String");
     auto comment = m_syntaxStyle->getFormat("Comment");
-    auto isCode = [&](int position) {
+    auto kindAt = [&](int position) {
         auto block = document()->findBlock(position);
         for (auto& range : block.layout()->formats()) {
             if (position - block.position() >= range.start &&
                 position - block.position() < range.start + range.length) {
-                return range.format != string && range.format != comment;
+                return range.format == string ? Kind::String :
+                       range.format == comment ? Kind::Comment : Kind::Code;
             }
         }
-        return true;
+        return Kind::Code;
     };
 
     for (auto& pair : parentheses) {
@@ -251,7 +254,8 @@ void QCodeEditor::highlightParenthesis(
             continue;
         }
 
-        if (!isCode(position)) {
+        auto kind = kindAt(position);
+        if (kind == Kind::String || (kind == Kind::Comment && !selectBlock)) {
             continue;
         }
 
@@ -266,9 +270,9 @@ void QCodeEditor::highlightParenthesis(
 
             auto character = document()->characterAt(position);
             // Checking symbol under position
-            if (character == activeSymbol && isCode(position)) {
+            if (character == activeSymbol && kindAt(position) == kind) {
                 ++counter;
-            } else if (character == counterSymbol && isCode(position)) {
+            } else if (character == counterSymbol && kindAt(position) == kind) {
                 --counter;
             }
         }
@@ -353,6 +357,10 @@ void QCodeEditor::highlightParenthesis(
                 selection.cursor = tc;
                 extraSelection.append(selection);
                 m_highlightedBlock = tc.selectedText().replace("\u2029", "\n");
+                if (kind == Kind::Comment) {
+                    m_highlightedBlock.replace(QRegularExpression("\n\\s*(" +
+                        QRegularExpression::escape(m_commentStr) + ")+"), "\n");
+                }
             }
         }
 
@@ -606,6 +614,8 @@ void QCodeEditor::keyPressEvent(QKeyEvent* e) {
         if (e->text() == "\u001F" ||
                 ((e->modifiers() & Qt::ControlModifier) && keyText == "#") ||
                 ((e->modifiers() & Qt::ControlModifier) && keyText == "/")) {
+            auto editBlock = textCursor();
+            editBlock.beginEditBlock();
             for (int i = lineStart;i <= lineEnd;i++) {
                 auto tc = textCursor();
 
@@ -646,6 +656,7 @@ void QCodeEditor::keyPressEvent(QKeyEvent* e) {
 
                 tc.insertText(line);
             }
+            editBlock.endEditBlock();
 
             return;
         }
@@ -1195,7 +1206,11 @@ static const QString symbolDelimiters = "()[]{}\"'`,;";
 
 QString QCodeEditor::symbolUnderCursor() const
 {
-    auto tc = textCursor();
+    return symbolCursor(textCursor()).selectedText();
+}
+
+QTextCursor QCodeEditor::symbolCursor(QTextCursor tc) const
+{
     auto line = tc.block().text();
     int start = tc.positionInBlock();
     int end = start;
@@ -1206,7 +1221,9 @@ QString QCodeEditor::symbolUnderCursor() const
     while (end < line.size() && isSymbolChar(line.at(end))) {
         end++;
     }
-    return line.mid(start, end - start);
+    tc.setPosition(tc.block().position() + start);
+    tc.setPosition(tc.block().position() + end, QTextCursor::KeepAnchor);
+    return tc;
 }
 
 QRegularExpression QCodeEditor::symbolRegex(const QString &symbol)
@@ -1221,6 +1238,23 @@ void QCodeEditor::mouseReleaseEvent(QMouseEvent *e)
 
     if (e->button() == Qt::LeftButton && e->modifiers() == Qt::ControlModifier && !textCursor().hasSelection()) {
         emit gotoDefinitionTriggered();
+    } else if (e->button() == Qt::BackButton) {
+        emit navigateBackTriggered();
+    } else if (e->button() == Qt::ForwardButton) {
+        emit navigateForwardTriggered();
+    }
+}
+
+// The default word selection stops at -, which is part of names in Lisp
+void QCodeEditor::mouseDoubleClickEvent(QMouseEvent *e)
+{
+    QPlainTextEdit::mouseDoubleClickEvent(e);
+
+    if (e->button() == Qt::LeftButton && m_commentStr == ";") {
+        auto tc = symbolCursor(cursorForPosition(e->position().toPoint()));
+        if (tc.hasSelection()) {
+            setTextCursor(tc);
+        }
     }
 }
 

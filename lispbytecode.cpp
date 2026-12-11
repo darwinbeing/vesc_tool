@@ -242,7 +242,7 @@ struct Compiler {
         auto head = f->elems[0]->name;
         auto val = f->elems[2];
         if (head == "defmacro" ||
-                (head == "define" && val->kind == LBMC_NODE_LIST &&
+                ((head == "define" || head == "def") && val->kind == LBMC_NODE_LIST &&
                  !val->elems.empty() && val->elems[0]->name == "macro")) {
             macros.insert(f->elems[1]->name);
         }
@@ -329,7 +329,10 @@ const lbmc_sink_t sink = {
         return true;
     },
     [](void *c, lbmc_node form, lbmc_reason_t why, lbmc_node at) {
-        C(c)->notApplied(N(form), lbmc_reason_str(why), N(at));
+        // The reason names eval, setvar and rest-args together, so the one that is used is named instead
+        auto sym = N(at)->kind == LBMC_NODE_LIST && !N(at)->elems.empty() ? N(at)->elems[0] : N(at);
+        C(c)->notApplied(N(form), why == LBMC_ENV_DEPENDENT ? "uses " + QString::fromUtf8(sym->name) :
+                                                              QString(lbmc_reason_str(why)), N(at));
         return true;
     }
 };
@@ -418,7 +421,7 @@ LispBytecode LispBytecode::compile(const QString &program, const QString &tag, Q
 
         if (c.fn.compiled) {
             c.text = QString("(define %1 (list 'bytecode %2 %3 %4))").
-                    arg(c.fn.name, tag, c.fn.consts).arg(lbc.size()).toUtf8();
+                    arg(c.fn.name, tag, c.fn.consts, QString::number(lbc.size())).toUtf8();
             lbc.append(c.fn.code);
         }
 
