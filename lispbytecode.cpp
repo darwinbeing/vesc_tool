@@ -49,6 +49,9 @@ struct Reader {
     int line = 1;
     int col = 1;
     int quoteDepth = 0;
+    // lbmc compiles a dot in a match pattern, as in (ok . _)
+    int patternDepth = 0;
+    bool readingClause = false;
     std::deque<Node> nodes;
     QString error;
     // lbmc cannot see these, so the top-level form that has one is not compiled
@@ -111,16 +114,23 @@ struct Reader {
             if (c == '{') {
                 n.elems.push_back(symbol("progn"));
             }
+            bool clause = readingClause;
+            readingClause = false;
             // As in the LispBM reader, ) and } close lists opened with either
             for (skipWs();peek() != ')' && peek() != '}';skipWs()) {
                 if (peek() == -1) {
                     return fail("unterminated list", n.line, n.col);
                 }
+                readingClause = n.elems.size() >= 2 && n.elems[0]->kind == LBMC_NODE_SYMBOL &&
+                        n.elems[0]->name == "match";
+                bool pattern = clause && n.elems.empty();
+                patternDepth += pattern;
                 auto e = read();
+                patternDepth -= pattern;
                 if (!e) {
                     return nullptr;
                 }
-                if (e->kind == LBMC_NODE_SYMBOL && e->name == "." && quoteDepth == 0) {
+                if (e->kind == LBMC_NODE_SYMBOL && e->name == "." && quoteDepth == 0 && patternDepth == 0) {
                     unsupported = "dotted pair";
                 }
                 n.elems.push_back(e);
@@ -407,7 +417,16 @@ LispBytecode LispBytecode::compile(const QString &program, const QString &tag, Q
         c.fn.line = form->line;
         c.text.clear();
 
-        auto r = lbmc_compile_toplevel(&astApi, &c, form, &sink, &c, &env);
+        // A top-level loopwhile-thd gets its loop compiled as a function of its own, which is spawned in its place
+        bool thread = form->kind == LBMC_NODE_LIST && form->elems.size() == 4 &&
+                form->elems[0]->kind == LBMC_NODE_SYMBOL && form->elems[0]->name == "loopwhile-thd";
+        auto thdName = "loopwhile-thd-" + QByteArray::number(form->line);
+        if (thread) {
+            c.fn.name = thdName;
+        }
+
+        auto r = thread ? lbmc_compile_thread(&astApi, &c, thdName.constData(), thdName.size(), form, &sink, &c, &env) :
+                          lbmc_compile_toplevel(&astApi, &c, form, &sink, &c, &env);
         if (r == LBMC_NO_MEMORY || r == LBMC_SINK_ERROR) {
             c.res.error = QString("Line %1: %2").arg(form->line).arg(lbmc_reason_str(r));
             return c.res;
@@ -423,6 +442,17 @@ LispBytecode LispBytecode::compile(const QString &program, const QString &tag, Q
             c.text = QString("(define %1 (list 'bytecode %2 %3 %4))").
                     arg(c.fn.name, tag, c.fn.consts, QString::number(lbc.size())).toUtf8();
             lbc.append(c.fn.code);
+
+            if (thread) {
+                // As the macro, which splices the stack argument when it is a list
+                auto stk = form->elems[1];
+                QByteArrayList args;
+                for (auto a: stk->kind == LBMC_NODE_LIST ? stk->elems : std::vector<const Node*>{stk}) {
+                    args << c.src(a);
+                }
+                args << thdName;
+                c.text += " (spawn " + args.join(' ') + ")";
+            }
         }
 
         if (r != LBMC_NOT_A_FUNCTION) {
