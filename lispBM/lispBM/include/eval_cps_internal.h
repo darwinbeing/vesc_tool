@@ -30,9 +30,7 @@
 #ifndef EVAL_CPS_INTERNAL_H_
 #define EVAL_CPS_INTERNAL_H_
 
-/* No <stdnoreturn.h> in this header: its noreturn macro would reach every
- * file that includes it and break system headers included after it, such
- * as MSVC's setjmp.h, which declares __declspec(noreturn) longjmp. */
+#include <stdnoreturn.h>
 #include "lbm_types.h"
 #include "lbm_defines.h"
 #include "eval_cps.h"
@@ -56,7 +54,7 @@
 int lbm_eval_gc(void);
 
 /** Raise an error in the running context (does not return). */
-__attribute__((__noreturn__)) void lbm_eval_error(lbm_value err_val, lbm_value at);
+noreturn void lbm_eval_error(lbm_value err_val, lbm_value at);
 
 /** To be called directly after an extension call. If the extension
  *  requested that the context blocks, the running context is blocked
