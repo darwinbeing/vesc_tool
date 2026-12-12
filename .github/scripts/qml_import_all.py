@@ -10,6 +10,10 @@ imports. QML loaded at run time (device packages, scripts) can then use
 any of them, as with upstream's packages. The file is only scanned, never
 built into or loaded by the app.
 
+Modules whose plugin exists only as a static library (Qt.labs.assetdownloader,
+a helper of Qt's examples) are left out: an app can only link them in, never
+load them, and the deployment tools cannot deploy them.
+
 Usage: qml_import_all.py <Qt qml directory> <output .qml file>
 """
 import os
@@ -20,6 +24,11 @@ TREES = ["QtQuick", "QtQml", "Qt5Compat", "QtCore", "Qt", "Qt3D",
          "QtLocation", "QtPositioning"]
 
 
+def has_shared_library(directory, plugin):
+    names = (f"lib{plugin}.so", f"{plugin}.dll", f"lib{plugin}.dylib")
+    return any(os.path.exists(os.path.join(directory, n)) for n in names)
+
+
 def main():
     qml_dir, out_file = sys.argv[1], sys.argv[2]
     modules = set()
@@ -28,11 +37,15 @@ def main():
             if "qmldir" not in files:
                 continue
             with open(os.path.join(root, "qmldir"), encoding="utf-8") as f:
-                for line in f:
-                    m = re.match(r"\s*module\s+(\S+)", line)
-                    if m:
-                        modules.add(m.group(1))
-                        break
+                text = f.read()
+            m = re.search(r"^\s*module\s+(\S+)", text, re.M)
+            if not m:
+                continue
+            plugin = re.search(r"^\s*(?:optional\s+)?plugin\s+(\S+)", text, re.M)
+            if plugin and not has_shared_library(root, plugin.group(1)):
+                print(f"skipping {m.group(1)}: its plugin has no shared library")
+                continue
+            modules.add(m.group(1))
     if not modules:
         sys.exit(f"no QML modules found under {qml_dir}")
 

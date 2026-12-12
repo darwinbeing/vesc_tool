@@ -49,13 +49,18 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.vt_ver }}
+      - name: Checkout Workflow Scripts
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: .workflow-src
       - name: Install Linux build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential ninja-build \
             libgl1-mesa-dev libxkbcommon-dev libxkbcommon-x11-dev \
             libbluetooth-dev '^libxcb.*-dev' libx11-xcb-dev \
-            libglu1-mesa-dev libxrender-dev libxi-dev
+            libglu1-mesa-dev libxrender-dev libxi-dev patchelf librsvg2-bin
       - name: Install Qt 6.12.0
         uses: jurplel/install-qt-action@v4
         with:
@@ -82,6 +87,14 @@ jobs:
         run: cmake --build build --parallel
       - name: Unit tests
         run: ctest --test-dir build --output-on-failure
+      - name: Package AppImage
+        # As the Linux-qt6 release job packages it (see the script), so that
+        # packaging problems show before a release.
+        run: |
+          bash .workflow-src/.github/scripts/package_appimage.sh . "build/vesc_tool_$(sed -n 's/^set(VT_VERSION \(.*\))$/\1/p' CMakeLists.txt)" \
+            "$QT_ROOT_DIR" VESC_Tool-linux-Qt6.AppImage "$SDL3_PREFIX/lib/libSDL3.so.0"
+      - name: Run-time check of the AppImage
+        run: bash .workflow-src/.github/scripts/check_appimage.sh VESC_Tool-linux-Qt6.AppImage
 
   windows:
     runs-on: windows-2022
@@ -102,6 +115,10 @@ jobs:
           aqtsource: git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4
       - name: Enable MSVC environment
         uses: ilammy/msvc-dev-cmd@v1
+        with:
+          # The Windows SDK of upstream's build (install_win64_toolchain.sh:
+          # xwin --sdk-version 10.0.22621).
+          sdk: 10.0.22621.0
       - name: Install SDL3
         shell: pwsh
         run: |
@@ -110,22 +127,23 @@ jobs:
           Invoke-WebRequest -Uri $url -OutFile "$env:RUNNER_TEMP\sdl3.zip"
           Expand-Archive -Path "$env:RUNNER_TEMP\sdl3.zip" -DestinationPath "$env:RUNNER_TEMP\sdl3" -Force
           echo "CMAKE_PREFIX_PATH=$env:RUNNER_TEMP\sdl3\SDL3-$ver" >> $env:GITHUB_ENV
-      - name: Put clang-cl on the PATH
-        # The windows-release CMake preset builds C and C++ with clang-cl (LispBM
-        # needs GNU C extensions that cl.exe lacks). Prefer the clang-cl that
-        # ships with Visual Studio (matched to its STL) over a standalone LLVM,
-        # and fail if there is neither.
+      - name: Install LLVM 21 (clang-cl)
+        # The windows-release CMake preset builds C and C++ with clang-cl
+        # (LispBM needs GNU C extensions that cl.exe lacks). LLVM 21 is the
+        # clang of upstream's Windows build (install_win64_toolchain.sh:
+        # LLVM_VER=21 from apt.llvm.org, i.e. 21.1.8); Visual Studio's own
+        # clang-cl is older (19).
         shell: pwsh
         run: |
-          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Llvm.Clang -property installationPath
-          $candidates = @()
-          if ($vs) { $candidates += Join-Path $vs "VC\Tools\Llvm\x64\bin\clang-cl.exe" }
-          $candidates += "$env:ProgramFiles\LLVM\bin\clang-cl.exe"
-          $clang = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
-          if (-not $clang) { Write-Error "clang-cl not found (tried: $($candidates -join ', '))"; exit 1 }
+          $ver = "21.1.8"
+          $dir = "$env:RUNNER_TEMP\llvm-$ver"
+          $exe = "$env:RUNNER_TEMP\LLVM-$ver-win64.exe"
+          Invoke-WebRequest -Uri "https://github.com/llvm/llvm-project/releases/download/llvmorg-$ver/LLVM-$ver-win64.exe" -OutFile $exe
+          Start-Process -FilePath $exe -ArgumentList "/S", "/D=$dir" -Wait
+          $clang = Join-Path $dir "bin\clang-cl.exe"
+          if (-not (Test-Path $clang)) { Write-Error "LLVM $ver was not installed to $dir"; exit 1 }
           & $clang --version
-          Add-Content -Path $env:GITHUB_PATH -Value (Split-Path $clang)
+          Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $dir "bin")
       - name: Configure
         run: |
           Write-Host "clang-cl: $((Get-Command clang-cl).Source)"
@@ -146,11 +164,12 @@ jobs:
         # cmake --build --parallel is make -j without a limit, which ran the
         # runner out of memory, and Qt warns that multi-ABI builds need Ninja.
         run: sudo apt-get update && sudo apt-get install -y ninja-build
-      - name: Set up JDK 17
+      - name: Set up JDK 21
+        # JDK 21 as in upstream's Android build (docker_build_android: openjdk-21).
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
       - name: Install Android NDK r27c 27.2.12479018 (required by Qt 6.12)
         run: |
           set -e
@@ -200,6 +219,8 @@ jobs:
           -DANDROID_PLATFORM=android-28
           -DANDROID_SDK_ROOT=$ANDROID_SDK_ROOT
           -DANDROID_NDK=$ANDROID_NDK_ROOT
+          -DVT_ANDROID_COMPILE_SDK=android-36
+          -DQT_ANDROID_SDK_BUILD_TOOLS_REVISION=36.0.0
       - name: Build
         # Signed with upstream's public test key, as android-qt6.yml does.
         env:
@@ -226,7 +247,15 @@ jobs:
             for lib in libssl_3.so libcrypto_3.so; do
               unzip -l "$APK" "lib/$abi/$lib" >/dev/null || { echo "::error::APK lacks lib/$abi/$lib"; exit 1; }
             done
+            # Plugins that qmake's androiddeployqt deploys as well (map service,
+            # minimal platform, certificate-only TLS fallback).
+            for p in geoservices_qtgeoservices_osm platforms_qminimal tls_qcertonlybackend; do
+              unzip -l "$APK" "lib/$abi/libplugins_${p}_$abi.so" >/dev/null || { echo "::error::APK lacks the $p plugin for $abi"; exit 1; }
+            done
           done
+          # Compiled against android-36, as upstream's recipe (not the runner's
+          # SDK extension platforms).
+          grep -x 'androidCompileSdkVersion=android-36' build/android-build/gradle.properties || { echo "::error::not compiled against android-36"; grep -i compileSdk build/android-build/gradle.properties; exit 1; }
 
   macos:
     # Runner chosen with the mac_runner input (default macos-26-intel, Intel;

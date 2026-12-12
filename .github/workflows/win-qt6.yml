@@ -69,6 +69,10 @@ jobs:
           cache-key-prefix: install-qt-action-qt6
       - name: Enable MSVC environment
         uses: ilammy/msvc-dev-cmd@v1
+        with:
+          # The Windows SDK of upstream's build (install_win64_toolchain.sh:
+          # xwin --sdk-version 10.0.22621).
+          sdk: 10.0.22621.0
       - name: Install SDL3
         shell: pwsh
         run: |
@@ -81,22 +85,23 @@ jobs:
           $sdl3root = "$env:RUNNER_TEMP\sdl3\SDL3-$ver"
           echo "SDL3_ROOT=$sdl3root" >> $env:GITHUB_ENV
           echo "CMAKE_PREFIX_PATH=$sdl3root" >> $env:GITHUB_ENV
-      - name: Put clang-cl on the PATH
-        # qt6-port's windows-release CMake preset builds C and C++ with clang-cl
-        # (LispBM needs GNU C extensions that cl.exe lacks). Prefer the clang-cl
-        # that ships with Visual Studio (matched to its STL) over a standalone
-        # LLVM, and fail if there is neither.
+      - name: Install LLVM 21 (clang-cl)
+        # The windows-release CMake preset builds C and C++ with clang-cl
+        # (LispBM needs GNU C extensions that cl.exe lacks). LLVM 21 is the
+        # clang of upstream's Windows build (install_win64_toolchain.sh:
+        # LLVM_VER=21 from apt.llvm.org, i.e. 21.1.8); Visual Studio's own
+        # clang-cl is older (19).
         shell: pwsh
         run: |
-          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Llvm.Clang -property installationPath
-          $candidates = @()
-          if ($vs) { $candidates += Join-Path $vs "VC\Tools\Llvm\x64\bin\clang-cl.exe" }
-          $candidates += "$env:ProgramFiles\LLVM\bin\clang-cl.exe"
-          $clang = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
-          if (-not $clang) { Write-Error "clang-cl not found (tried: $($candidates -join ', '))"; exit 1 }
+          $ver = "21.1.8"
+          $dir = "$env:RUNNER_TEMP\llvm-$ver"
+          $exe = "$env:RUNNER_TEMP\LLVM-$ver-win64.exe"
+          Invoke-WebRequest -Uri "https://github.com/llvm/llvm-project/releases/download/llvmorg-$ver/LLVM-$ver-win64.exe" -OutFile $exe
+          Start-Process -FilePath $exe -ArgumentList "/S", "/D=$dir" -Wait
+          $clang = Join-Path $dir "bin\clang-cl.exe"
+          if (-not (Test-Path $clang)) { Write-Error "LLVM $ver was not installed to $dir"; exit 1 }
           & $clang --version
-          Add-Content -Path $env:GITHUB_PATH -Value (Split-Path $clang)
+          Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $dir "bin")
       - name: Configure
         shell: pwsh
         run: |
@@ -111,10 +116,13 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $stage = "VESC_Tool-win-Qt6"
+          # Laid out as upstream's build_win64.sh does: a vesc_tool_<version>_win64
+          # folder with vesc_tool_<version>.exe, the name vesc_tool.pro gives it.
+          $stage = "vesc_tool_$($env:PACKAGE_VERSION)_win64"
+          $exe = Join-Path $stage "vesc_tool_$env:PACKAGE_VERSION.exe"
           New-Item -ItemType Directory -Path $stage | Out-Null
           # The CMake build names it vesc_tool_<version>.exe like vesc_tool.pro.
-          Copy-Item "build\windows-release\vesc_tool_$env:PACKAGE_VERSION.exe" (Join-Path $stage "VESC_Tool.exe")
+          Copy-Item "build\windows-release\vesc_tool_$env:PACKAGE_VERSION.exe" $exe
           # windeployqt with its defaults: everything it deploys is kept,
           # including opengl32sw.dll (software OpenGL; main.cpp makes Qt Quick
           # render with OpenGL on Windows, so VMs and remote desktops need it)
@@ -126,7 +134,7 @@ jobs:
           # loaded at run time (device packages, scripts) may import any.
           python .workflow-src\.github\scripts\qml_import_all.py "$env:QT_ROOT_DIR\qml" build\qml-deploy\AllQtModules.qml
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & "$env:QT_ROOT_DIR\bin\windeployqt.exe" --qmldir "$env:GITHUB_WORKSPACE" (Join-Path $stage "VESC_Tool.exe")
+          & "$env:QT_ROOT_DIR\bin\windeployqt.exe" --qmldir "$env:GITHUB_WORKSPACE" $exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # In addition the VC++ runtime DLLs go next to the executable, as in
           # upstream's build_win64.sh, so the app also starts where the runtime
@@ -150,10 +158,12 @@ jobs:
                            "qml\QtLocation\qmldir", "qml\Qt3D\Core\qmldir",
                            "qml\QtQuick\Particles\qmldir", "qml\QtQuick\LocalStorage\qmldir",
                            "qml\QtQml\XmlListModel\qmldir", "qml\Qt\labs\settings\qmldir",
-                           "qml\Qt3D\Animation\qmldir")) {
+                           "qml\Qt3D\Animation\qmldir", "vesc_tool_$env:PACKAGE_VERSION.exe",
+                           "geoservices\qtgeoservices_osm.dll", "iconengines\qsvgicon.dll",
+                           "renderers\rhirenderer.dll", "canbus\qtpeakcanbus.dll")) {
             if (-not (Test-Path (Join-Path $stage $f))) { Write-Error "Package lacks $f" }
           }
-          Compress-Archive -Path "$stage\*" -DestinationPath "$stage.zip"
+          Compress-Archive -Path $stage -DestinationPath "VESC_Tool-win-Qt6.zip"
       - name: Upload Release
         uses: svenstaro/upload-release-action@v2
         with:

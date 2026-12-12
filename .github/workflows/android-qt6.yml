@@ -56,11 +56,12 @@ jobs:
         # cmake --build --parallel is make -j without a limit, which ran the
         # runner out of memory, and Qt warns that multi-ABI builds need Ninja.
         run: sudo apt-get update && sudo apt-get install -y ninja-build
-      - name: Set up JDK 17
+      - name: Set up JDK 21
+        # JDK 21 as in upstream's Android build (docker_build_android: openjdk-21).
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
       - name: Install Android NDK r27c 27.2.12479018 (Qt 6.12 requirement)
         run: |
           set -e
@@ -116,7 +117,9 @@ jobs:
             -DQT_ANDROID_SIGN_APK=ON \
             -DANDROID_PLATFORM=android-28 \
             -DANDROID_SDK_ROOT=$ANDROID_SDK_ROOT \
-            -DANDROID_NDK=$ANDROID_NDK_ROOT
+            -DANDROID_NDK=$ANDROID_NDK_ROOT \
+            -DVT_ANDROID_COMPILE_SDK=android-36 \
+            -DQT_ANDROID_SDK_BUILD_TOOLS_REVISION=36.0.0
       - name: Build
         # Signed with upstream's test key: vesc_not_play_key.keystore, its alias
         # and password are public in upstream's build_test_versions, which signs
@@ -147,7 +150,15 @@ jobs:
             for lib in libssl_3.so libcrypto_3.so; do
               unzip -l "$APK" "lib/$abi/$lib" >/dev/null || { echo "::error::APK lacks lib/$abi/$lib"; exit 1; }
             done
+            # Plugins that qmake's androiddeployqt deploys as well (map service,
+            # minimal platform, certificate-only TLS fallback).
+            for p in geoservices_qtgeoservices_osm platforms_qminimal tls_qcertonlybackend; do
+              unzip -l "$APK" "lib/$abi/libplugins_${p}_$abi.so" >/dev/null || { echo "::error::APK lacks the $p plugin for $abi"; exit 1; }
+            done
           done
+          # Compiled against android-36, as upstream's recipe (not the runner's
+          # SDK extension platforms).
+          grep -x 'androidCompileSdkVersion=android-36' build/android-build/gradle.properties || { echo "::error::not compiled against android-36"; grep -i compileSdk build/android-build/gradle.properties; exit 1; }
           # The release asset is a .zip containing the APK. Android is
           # mobile-only (USE_MOBILE), so there is a single APK.
           cp "$APK" vesc_tool_mobile.apk
