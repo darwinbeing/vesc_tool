@@ -18,7 +18,7 @@ mkdir -p "$WORK/home"
 # sets them), so that the app can only use what the AppImage contains.
 env -u LD_LIBRARY_PATH -u QT_PLUGIN_PATH -u QML2_IMPORT_PATH -u QML_IMPORT_PATH \
     -u QT_QPA_PLATFORM_PLUGIN_PATH QT_QPA_PLATFORM=offscreen HOME="$WORK/home" \
-    squashfs-root/AppRun --loadQml "$SCRIPTS/appimage_probe.qml" > probe.log 2>&1 &
+    squashfs-root/AppRun --loadQml "$SCRIPTS/package_probe.qml" > probe.log 2>&1 &
 pid=$!
 for _ in $(seq 1 90); do
     grep -q 'PROBE done' probe.log && break

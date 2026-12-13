@@ -164,12 +164,112 @@ jobs:
             if (-not (Test-Path (Join-Path $stage $f))) { Write-Error "Package lacks $f" }
           }
           Compress-Archive -Path $stage -DestinationPath "VESC_Tool-win-Qt6.zip"
+      - name: Single-file executable (NSIS)
+        # As upstream's build_win64.sh builds it: vesc_tool_<version>_win64.exe
+        # unpacks the package folder to %LOCALAPPDATA%\VESC_Tool_Portable_<build>
+        # on its first start (later starts reuse it; the copies of other builds
+        # are removed) and runs the app there with the given arguments. No
+        # installation and no administrator rights. Unsigned: upstream signs
+        # it with its own certificate.
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $stage = "vesc_tool_$($env:PACKAGE_VERSION)_win64"
+          $buildId = "$(git rev-parse --short HEAD)-$([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())"
+          Set-Content -Path ready.marker -Value $buildId
+          $nsi = @'
+          Unicode True
+          !include "FileFunc.nsh"
+
+          Name "VESC Tool @VERSION@"
+          OutFile "@OUTFILE@"
+          RequestExecutionLevel user
+          SilentInstall silent
+          SetCompressor /SOLID lzma
+          Icon "@ICON@"
+
+          Function .onInit
+            InitPluginsDir
+          FunctionEnd
+
+          Section "Run"
+            StrCpy $INSTDIR "$LOCALAPPDATA\VESC_Tool_Portable_@BUILD_ID@"
+
+            IfFileExists "$INSTDIR\.ready" launch_app
+
+            ; Clean up incomplete extraction of this build or any older cached builds
+            RMDir /r "$INSTDIR"
+            FindFirst $0 $1 "$LOCALAPPDATA\VESC_Tool_Portable*"
+            loop_cleanup:
+              StrCmp $1 "" done_cleanup
+              RMDir /r "$LOCALAPPDATA\$1"
+              FindNext $0 $1
+              Goto loop_cleanup
+            done_cleanup:
+            FindClose $0
+
+            CreateDirectory "$INSTDIR"
+            SetOutPath "$INSTDIR"
+            File /r "@DIST@\*.*"
+            File "/oname=$INSTDIR\.ready" "@MARKER@"
+
+            launch_app:
+              SetOutPath "$INSTDIR"
+              ${GetParameters} $R0
+              ExecWait '"$INSTDIR\@EXE@" $R0'
+          SectionEnd
+          '@
+          $values = [ordered]@{
+            '@VERSION@'  = $env:PACKAGE_VERSION
+            '@OUTFILE@'  = "$env:GITHUB_WORKSPACE\$stage.exe"
+            '@ICON@'     = "$env:GITHUB_WORKSPACE\res\vesc.ico"
+            '@BUILD_ID@' = $buildId
+            '@DIST@'     = "$env:GITHUB_WORKSPACE\$stage"
+            '@MARKER@'   = "$env:GITHUB_WORKSPACE\ready.marker"
+            '@EXE@'      = "vesc_tool_$env:PACKAGE_VERSION.exe"
+          }
+          foreach ($k in $values.Keys) { $nsi = $nsi.Replace($k, $values[$k]) }
+          Set-Content -Path portable.nsi -Value $nsi -Encoding utf8
+          $makensis = (Get-Command makensis -ErrorAction SilentlyContinue).Source
+          if (-not $makensis) { $makensis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe" }
+          & $makensis -V2 portable.nsi
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-Item "$stage.exe" | Format-List Name, Length
+      - name: Run-time check
+        # The app of the package folder, then the single-file executable, which
+        # unpacks the package to %LOCALAPPDATA% first.
+        shell: pwsh
+        run: |
+          $app = "vesc_tool_$env:PACKAGE_VERSION"
+          & .workflow-src\.github\scripts\check_windows.ps1 -Exe "$($app)_win64\$app.exe" -AppName $app
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .workflow-src\.github\scripts\check_windows.ps1 -Exe "$($app)_win64.exe" -AppName $app
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $unpacked = Get-ChildItem "$env:LOCALAPPDATA" -Directory -Filter "VESC_Tool_Portable_*"
+          if (-not $unpacked -or -not (Test-Path (Join-Path $unpacked[0].FullName ".ready"))) {
+            Write-Error "the single-file executable did not unpack to %LOCALAPPDATA%"
+          }
+          Write-Host "Unpacked to $($unpacked[0].FullName)"
+      - name: Rename the single-file executable
+        shell: pwsh
+        run: Move-Item "vesc_tool_$($env:PACKAGE_VERSION)_win64.exe" "VESC_Tool-win-Qt6.exe"
       - name: Upload Release
         uses: svenstaro/upload-release-action@v2
         with:
           repo_token: ${{ secrets.GITHUB_TOKEN }}
           file: VESC_Tool-win-Qt6.zip
           asset_name: VESC_Tool-win-Qt6.zip
+          tag: ${{ steps.GetVersion.outputs.VERSION }}
+          release_name: Release ${{ steps.GetVersion.outputs.VERSION }}
+          body: ${{ steps.GetVersion.outputs.RELEASE_NOTES }}
+          overwrite: true
+          prerelease: ${{ inputs.prerelease }}
+      - name: Upload Release (single-file executable)
+        uses: svenstaro/upload-release-action@v2
+        with:
+          repo_token: ${{ secrets.GITHUB_TOKEN }}
+          file: VESC_Tool-win-Qt6.exe
+          asset_name: VESC_Tool-win-Qt6.exe
           tag: ${{ steps.GetVersion.outputs.VERSION }}
           release_name: Release ${{ steps.GetVersion.outputs.VERSION }}
           body: ${{ steps.GetVersion.outputs.RELEASE_NOTES }}

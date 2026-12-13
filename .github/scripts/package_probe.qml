@@ -1,7 +1,7 @@
-// Run-time check of a packaged desktop build, loaded with
-// "--loadQml appimage_probe.qml" (QT_QPA_PLATFORM=offscreen works without a
-// display). It prints PROBE lines that the workflow checks: the map service
-// of the log viewer (geoservices plugins) and QtQuick.LocalStorage (SQLite).
+// Run-time check of a packaged desktop build (check_appimage.sh,
+// check_windows.ps1), loaded with "--loadQml package_probe.qml". It prints
+// PROBE lines that the checks look for: the map service of the log viewer
+// (geoservices plugins) and QtQuick.LocalStorage (SQLite).
 import QtQuick
 import QtLocation
 import QtQuick.LocalStorage
