@@ -102,6 +102,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.vt_ver }}
+      - name: Checkout Workflow Scripts
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: .workflow-src
       - name: Install Qt 6.12.0
         uses: jurplel/install-qt-action@v4
         with:
@@ -116,9 +121,14 @@ jobs:
       - name: Enable MSVC environment
         uses: ilammy/msvc-dev-cmd@v1
         with:
-          # The Windows SDK of upstream's build (install_win64_toolchain.sh:
-          # xwin --sdk-version 10.0.22621).
-          sdk: 10.0.22621.0
+          # The Windows SDK version Qt 6.12.0's binaries are built with (their
+          # static libraries embed Windows Kits\10\include\10.0.26100.0 paths),
+          # at the servicing build the runner has. Upstream's xwin build uses
+          # 10.0.22621. The next step fails if Qt's version is another one.
+          sdk: 10.0.26100.0
+      - name: Check the Windows SDK against Qt's
+        shell: pwsh
+        run: .workflow-src/.github/scripts/check_windows_sdk.ps1
       - name: Install SDL3
         shell: pwsh
         run: |
@@ -127,27 +137,31 @@ jobs:
           Invoke-WebRequest -Uri $url -OutFile "$env:RUNNER_TEMP\sdl3.zip"
           Expand-Archive -Path "$env:RUNNER_TEMP\sdl3.zip" -DestinationPath "$env:RUNNER_TEMP\sdl3" -Force
           echo "CMAKE_PREFIX_PATH=$env:RUNNER_TEMP\sdl3\SDL3-$ver" >> $env:GITHUB_ENV
-      - name: Install LLVM 21 (clang-cl)
+      - name: Put Visual Studio's clang-cl on the PATH
         # The windows-release CMake preset builds C and C++ with clang-cl
-        # (LispBM needs GNU C extensions that cl.exe lacks). LLVM 21 is the
-        # clang of upstream's Windows build (install_win64_toolchain.sh:
-        # LLVM_VER=21 from apt.llvm.org, i.e. 21.1.8); Visual Studio's own
-        # clang-cl is older (19).
+        # (LispBM needs GNU C extensions that cl.exe lacks). This is the clang-cl
+        # of Visual Studio's "C++ Clang tools for Windows" component, matched to
+        # its STL (clang 19 with Visual Studio 2022 17.14); upstream builds with
+        # LLVM 21.1.8 (install_win64_toolchain.sh). The image's standalone LLVM
+        # in C:\Program Files\LLVM is not used.
         shell: pwsh
         run: |
-          $ver = "21.1.8"
-          $dir = "$env:RUNNER_TEMP\llvm-$ver"
-          $exe = "$env:RUNNER_TEMP\LLVM-$ver-win64.exe"
-          Invoke-WebRequest -Uri "https://github.com/llvm/llvm-project/releases/download/llvmorg-$ver/LLVM-$ver-win64.exe" -OutFile $exe
-          Start-Process -FilePath $exe -ArgumentList "/S", "/D=$dir" -Wait
-          $clang = Join-Path $dir "bin\clang-cl.exe"
-          if (-not (Test-Path $clang)) { Write-Error "LLVM $ver was not installed to $dir"; exit 1 }
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Llvm.Clang -property installationPath
+          if (-not $vs) { Write-Error "No Visual Studio with the C++ Clang tools component"; exit 1 }
+          $bin = Join-Path $vs "VC\Tools\Llvm\x64\bin"
+          $clang = Join-Path $bin "clang-cl.exe"
+          if (-not (Test-Path $clang)) { Write-Error "$clang not found"; exit 1 }
           & $clang --version
-          Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $dir "bin")
+          Add-Content -Path $env:GITHUB_PATH -Value $bin
       - name: Configure
         run: |
-          Write-Host "clang-cl: $((Get-Command clang-cl).Source)"
+          $clang = (Get-Command clang-cl).Source
+          Write-Host "clang-cl: $clang"
+          if ($clang -notlike "*\VC\Tools\Llvm\x64\bin\clang-cl.exe") { Write-Error "clang-cl is not Visual Studio's: $clang"; exit 1 }
           cmake --preset windows-release -DVT_BUILD_TESTS=ON
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Select-String -Path build\windows-release\CMakeCache.txt -Pattern '^CMAKE_(LINKER|AR|MT|RC_COMPILER):' | ForEach-Object { $_.Line }
       - name: Build
         run: cmake --build --preset windows-release
       - name: Unit tests
