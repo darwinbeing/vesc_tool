@@ -666,6 +666,67 @@ class MergeTest(unittest.TestCase):
                          "Merge branch 'master' into qt6-port")
 
 
+class KeptPriMergeTest(unittest.TestCase):
+    """As MergeTest, but qt6-port keeps upstream's widgets/widgets.pri next to
+    its widgets/CMakeLists.txt, as it does since 2026-12-12: the .pri merges
+    as it is and its file list is still ported."""
+
+    write = MergeTest.write
+    read = MergeTest.read
+    commit = MergeTest.commit
+    upstream_adds_b = MergeTest.upstream_adds_b
+    on_qt6_port = MergeTest.on_qt6_port
+    merge_in_progress = MergeTest.merge_in_progress
+
+    def setUp(self):
+        self.repo = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.repo)
+        git(self.repo, "init", "-q", "-b", "master")
+        self.write("widgets/widgets.pri", "SOURCES += \\\n    $$PWD/a.cpp\nHEADERS += \\\n    $$PWD/a.h\n")
+        self.write("main.cpp", "int main() {}\n")
+        self.commit("base")
+        git(self.repo, "checkout", "-q", "-b", "qt6-port")
+        self.write("widgets/CMakeLists.txt", "target_sources(vesc_tool PRIVATE\n    a.cpp a.h\n)\n")
+        self.commit("CMake")
+        git(self.repo, "checkout", "-q", "master")
+
+    def test_ports_an_added_file_and_keeps_the_pri(self):
+        self.upstream_adds_b()
+        head = self.on_qt6_port()
+        rc, out = run_main("-C", self.repo)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.read("widgets/CMakeLists.txt"),
+                         "target_sources(vesc_tool PRIVATE\n    a.cpp a.h\n    b.cpp b.h\n)\n")
+        self.assertEqual(git(self.repo, "diff", "master", "HEAD", "--", "widgets/widgets.pri"), "")
+        self.assertEqual(git(self.repo, "rev-parse", "HEAD^1"), head)
+        self.assertIn("widgets/widgets.pri -> widgets/CMakeLists.txt\n    + b.cpp b.h",
+                      git(self.repo, "log", "-1", "--format=%B"))
+        self.assertEqual(git(self.repo, "status", "--porcelain", "--untracked-files=no"), "")
+
+    def test_unportable_change_aborts(self):
+        self.write("widgets/widgets.pri", self.read("widgets/widgets.pri") + "DEFINES += X\n")
+        self.commit("define")
+        head = self.on_qt6_port()
+        rc, out = run_main("-C", self.repo)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("+DEFINES += X", out)
+        self.assertFalse(self.merge_in_progress())
+        self.assertEqual(git(self.repo, "rev-parse", "HEAD"), head)
+
+    def test_keep_leaves_the_pri_merged(self):
+        self.upstream_adds_b()
+        self.write("main.cpp", "int main() { return 1; }\n")
+        self.commit("upstream main")
+        self.on_qt6_port()
+        self.write("main.cpp", "int main() { return 2; }\n")
+        self.commit("qt6 main")
+        rc, out = run_main("-C", self.repo, "--keep")
+        self.assertEqual(rc, 1, out)
+        self.assertTrue(self.merge_in_progress())
+        self.assertIn("b.cpp b.h", self.read("widgets/CMakeLists.txt"))
+        self.assertIn("$$PWD/b.cpp", self.read("widgets/widgets.pri"))
+
+
 def _vt_repo():
     env = os.environ.get("VT_REPO")
     if env:

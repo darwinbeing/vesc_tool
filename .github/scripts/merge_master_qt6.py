@@ -1,15 +1,20 @@
 #!/usr/bin/env python3
 """Merge master into qt6-port and port upstream's qmake file lists to CMake.
 
-qt6-port builds with CMake and deleted vesc_tool.pro and most .pri files, so
-every upstream change to one of them is a modify/delete conflict. This script
-resolves the mechanical ones -- files added to or removed from unconditional
-SOURCES/HEADERS/FORMS/RESOURCES lists, and version number changes -- by
-editing the matching CMakeLists.txt, and stops with a report for everything
-else.
+qt6-port builds with CMake. Its CMakeLists.txt files carry the file lists of
+upstream's vesc_tool.pro and .pri files, so every upstream change to one of
+them has to be ported. This script ports the mechanical ones -- files added
+to or removed from unconditional SOURCES/HEADERS/FORMS/RESOURCES lists, and
+version number changes -- by editing the matching CMakeLists.txt, and stops
+with a report for everything else.
 
-Design: docs/superpowers/specs/2026-12-07-auto-merge-master-qt6-design.md on
-the qt6-port branch.
+Since 2026-12-12 qt6-port keeps upstream's .pro/.pri files unchanged, so
+their changes merge as they are. Until then it had deleted them, and every
+upstream change to one was a modify/delete conflict; such merges (of older
+history) are still handled: the file is ported and stays deleted.
+
+Design: docs/superpowers/specs/2026-12-07-auto-merge-master-qt6-design.md in
+the tag qt6-port-history-2026-12-12 (qt6-port itself no longer carries docs/).
 
 Usage (in a qt6-port checkout):
     merge_master_qt6.py [-C <repo>] [--ref <rev>] [--dry-run | --keep]
@@ -31,7 +36,8 @@ from dataclasses import dataclass, field
 
 # --- File table ---------------------------------------------------------------
 
-# Deleted on qt6-port; their file lists are ported to these CMake files.
+# Their file lists are ported to these CMake files (the qmake files stay
+# upstream's on qt6-port; until 2026-12-12 they were deleted there).
 PORTED = {
     "vesc_tool.pro": "CMakeLists.txt",
     "widgets/widgets.pri": "widgets/CMakeLists.txt",
@@ -719,7 +725,7 @@ def _resolve(repo: Repo, report: Report, ref: str, branch: str, base: str,
         elif status != "M":
             how = {"D": "deleted", "A": "added"}.get(status, f"changed (git status {status})")
             report.manual.append(f"{path} was {how} upstream")
-        elif path not in ported_conflicts:
+        elif path not in ported_conflicts and not repo.ok("cat-file", "-e", f"HEAD:{path}"):
             report.manual.append(f"{path} changed upstream but did not conflict; "
                                  f"is it still on {branch}?")
         else:
@@ -737,7 +743,9 @@ def _resolve(repo: Repo, report: Report, ref: str, branch: str, base: str,
             notes = port_change(change, cmakes[change.cmake][1], still)
             report.ported[f"{path} -> {change.cmake}"] = notes
             report.manual += change.manual
-            changes.append(change)
+            # A file deleted on the branch (modify/delete conflict) stays deleted;
+            # a kept one has merged as it is.
+            changes.append((change, path in ported_conflicts))
 
     def apply() -> None:
         unmerged = repo.unmerged()
@@ -747,8 +755,8 @@ def _resolve(repo: Repo, report: Report, ref: str, branch: str, base: str,
                           newline="") as f:
                     f.write(cm.text())
                 repo.run("add", "--", path)
-        for change in changes:
-            if not change.manual:
+        for change, deleted in changes:
+            if deleted and not change.manual:
                 repo.run("rm", "-q", "--", change.qmake)
 
     if report.manual:
