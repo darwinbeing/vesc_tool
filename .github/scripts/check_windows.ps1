@@ -50,3 +50,6 @@ if (-not $ok) {
     exit 1
 }
 Write-Host "Run-time check passed: $Exe"
+# An explicit exit code: without one a script leaves $LASTEXITCODE unset, and
+# the workflow's "if ($LASTEXITCODE -ne 0) { exit ... }" ended the step early.
+exit 0
