@@ -4,8 +4,7 @@ name: 'Scheduled Jobs: Upstream Sync'
 # .github/scripts/merge_master_qt6.py, build the merge on all platforms with
 # Build-qt6 and, when everything is green, fast-forward qt6-port to it and
 # start CreateRelease. Whatever needs a person fails the run, and qt6-port is
-# only changed by a fully green run. Design: tag qt6-port-history-2026-12-12,
-# docs/superpowers/specs/2026-12-07-auto-merge-master-qt6-design.md
+# only changed by a fully green run.
 on:
   schedule:
     - cron: 0 4 * * *

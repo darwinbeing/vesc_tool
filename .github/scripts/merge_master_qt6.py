@@ -13,9 +13,6 @@ their changes merge as they are. Until then it had deleted them, and every
 upstream change to one was a modify/delete conflict; such merges (of older
 history) are still handled: the file is ported and stays deleted.
 
-Design: docs/superpowers/specs/2026-12-07-auto-merge-master-qt6-design.md in
-the tag qt6-port-history-2026-12-12 (qt6-port itself no longer carries docs/).
-
 Usage (in a qt6-port checkout):
     merge_master_qt6.py [-C <repo>] [--ref <rev>] [--dry-run | --keep]
 
