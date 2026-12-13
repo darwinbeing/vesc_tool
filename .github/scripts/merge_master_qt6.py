@@ -48,11 +48,9 @@ PORTED = {
     "maddy/maddy.pri": "maddy/CMakeLists.txt",
     "minimp3/minimp3.pri": "minimp3/CMakeLists.txt",
     "QCodeEditor/qcodeeditor.pri": "QCodeEditor/CMakeLists.txt",
-    # The library's own qmarkdowntextedit/CMakeLists.txt stays upstream's and
-    # is not used (as by qmake); the top-level file lists qmarkdowntextedit/...
-    "qmarkdowntextedit/qmarkdowntextedit.pri": "CMakeLists.txt",
-    "qmarkdowntextedit/qmarkdowntextedit-headers.pri": "CMakeLists.txt",
-    "qmarkdowntextedit/qmarkdowntextedit-sources.pri": "CMakeLists.txt",
+    "qmarkdowntextedit/qmarkdowntextedit.pri": "qmarkdowntextedit/CMakeLists.txt",
+    "qmarkdowntextedit/qmarkdowntextedit-headers.pri": "qmarkdowntextedit/CMakeLists.txt",
+    "qmarkdowntextedit/qmarkdowntextedit-sources.pri": "qmarkdowntextedit/CMakeLists.txt",
 }
 # Kept on qt6-port, but CMakeLists.txt copies their content by hand.
 MIRRORED = {"lispBM/lispbm.pri", "lispBM/lbmc.pri", "ios/live_activity.pri"}
@@ -212,15 +210,6 @@ def norm_path(value: str, root: bool):
     return posixpath.normpath(value)
 
 
-def to_cmake_path(qmake: str, cmake: str, path: str) -> str:
-    """A path of a qmake file's lists (relative to its directory) as the CMake
-    file lists it (relative to the CMake file's directory)."""
-    qdir, cdir = posixpath.dirname(qmake), posixpath.dirname(cmake)
-    if qdir == cdir:
-        return path
-    return posixpath.relpath(posixpath.join(qdir, path), cdir or ".")
-
-
 def listed_paths(qmake: str, text: str) -> set:
     """The plain paths in the unconditional file lists of a qmake file."""
     root = qmake == ROOT_PRO
@@ -315,12 +304,6 @@ def compare_qmake(qmake: str, base_text: str, ref_text: str) -> FileChange:
             change.versions.append((var, old, new))
         elif old != new:
             change.manual.append(f"{qmake}: {var} {old} -> {new} is not a plain value")
-
-    # As the CMake file lists them.
-    rel = lambda p: to_cmake_path(qmake, change.cmake, p)
-    change.added = [(v, rel(p)) for v, p in change.added]
-    change.removed = [(v, rel(p)) for v, p in change.removed]
-    change.lists = {v: [rel(p) for p in ps] for v, ps in change.lists.items()}
     return change
 
 
@@ -753,8 +736,7 @@ def _resolve(repo: Repo, report: Report, ref: str, branch: str, base: str,
             for other, cmake in PORTED.items():
                 if (cmake == change.cmake and other != path
                         and repo.ok("cat-file", "-e", f"{ref_sha}:{other}")):
-                    still |= {to_cmake_path(other, cmake, p)
-                              for p in listed_paths(other, repo.show(ref_sha, other))}
+                    still |= listed_paths(other, repo.show(ref_sha, other))
             notes = port_change(change, cmakes[change.cmake][1], still)
             report.ported[f"{path} -> {change.cmake}"] = notes
             report.manual += change.manual

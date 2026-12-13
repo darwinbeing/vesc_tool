@@ -400,32 +400,16 @@ class PortChangeTest(unittest.TestCase):
 
     def test_removal_kept_while_another_file_lists_it(self):
         # x.h moves from qmarkdowntextedit-sources.pri to -headers.pri, which
-        # share one CMake file (the top-level one, which lists qmarkdowntextedit/...)
+        # share one CMake file
         change = m.compare_qmake("qmarkdowntextedit/qmarkdowntextedit-sources.pri",
                                  "SOURCES += $$PWD/a.cpp\nHEADERS += $$PWD/x.h\n",
                                  "SOURCES += $$PWD/a.cpp\n")
-        text = ("target_sources(vesc_tool PRIVATE\n    qmarkdowntextedit/a.cpp\n"
-                "    qmarkdowntextedit/x.h\n)\n")
+        text = "target_sources(vesc_tool PRIVATE\n    a.cpp\n    x.h\n)\n"
         cm = m.CMakeLists(text)
-        notes = m.port_change(change, cm, still_listed={"qmarkdowntextedit/x.h"})
+        notes = m.port_change(change, cm, still_listed={"x.h"})
         self.assertEqual(cm.text(), text)
-        self.assertEqual(notes, ["- qmarkdowntextedit/x.h (kept: another file for "
-                                 "CMakeLists.txt lists it)"])
-
-    def test_paths_of_a_qmake_file_in_another_directory(self):
-        # qmarkdowntextedit's .pri files are ported to the top-level CMakeLists.txt
-        change = m.compare_qmake("qmarkdowntextedit/qmarkdowntextedit-sources.pri",
-                                 "SOURCES += $$PWD/a.cpp\n",
-                                 "SOURCES += $$PWD/a.cpp $$PWD/b.cpp\n")
-        self.assertEqual(change.cmake, "CMakeLists.txt")
-        self.assertEqual(change.added, [("SOURCES", "qmarkdowntextedit/b.cpp")])
-        self.assertEqual(m.to_cmake_path("widgets/widgets.pri", "widgets/CMakeLists.txt", "a.cpp"), "a.cpp")
-        cm = m.CMakeLists("target_sources(vesc_tool PRIVATE\n    main.cpp\n)\n"
-                          "target_sources(vesc_tool PRIVATE\n    qmarkdowntextedit/a.cpp\n)\n")
-        self.assertEqual(m.port_change(change, cm), ["+ qmarkdowntextedit/b.cpp"])
-        self.assertEqual(cm.text(), "target_sources(vesc_tool PRIVATE\n    main.cpp\n)\n"
-                         "target_sources(vesc_tool PRIVATE\n    qmarkdowntextedit/a.cpp\n"
-                         "    qmarkdowntextedit/b.cpp\n)\n")
+        self.assertEqual(notes, ["- x.h (kept: another file for "
+                                 "qmarkdowntextedit/CMakeLists.txt lists it)"])
 
 
 class MergeTest(unittest.TestCase):
@@ -550,9 +534,8 @@ class MergeTest(unittest.TestCase):
         self.on_qt6_port()
         git(self.repo, "merge", "-q", "--no-ff", "-m", "sync", "master")
         git(self.repo, "rm", "-q", q + "headers.pri", q + "sources.pri")
-        self.write("CMakeLists.txt",
-                   "target_sources(vesc_tool PRIVATE\n    qmarkdowntextedit/a.cpp\n"
-                   "    qmarkdowntextedit/a.h\n    qmarkdowntextedit/x.h\n)\n")
+        self.write("qmarkdowntextedit/CMakeLists.txt",
+                   "target_sources(vesc_tool PRIVATE\n    a.cpp\n    a.h\n    x.h\n)\n")
         self.commit("CMake for qmarkdowntextedit")
         git(self.repo, "checkout", "-q", "master")
         self.write(q + "headers.pri", "HEADERS += $$PWD/a.h $$PWD/x.h\n")
@@ -561,7 +544,7 @@ class MergeTest(unittest.TestCase):
         self.on_qt6_port()
         rc, out = run_main("-C", self.repo)
         self.assertEqual(rc, 0, out)
-        self.assertIn("    qmarkdowntextedit/x.h\n", self.read("CMakeLists.txt"))
+        self.assertIn("    x.h\n", self.read("qmarkdowntextedit/CMakeLists.txt"))
 
     def test_keep_leaves_the_merge_with_the_portable_edits(self):
         self.upstream_adds_b()
