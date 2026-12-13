@@ -49,8 +49,16 @@ done
 # Upstream's deployment. It scans the source tree for QML imports, as upstream
 # does (-qmlscandir ../ from build_appimage), and in addition the generated
 # file that imports every module of the trees upstream ships whole.
-python3 "$SCRIPTS/qml_import_all.py" "$QT/qml" "$WORK/qmlscan/AllQtModules.qml"
-python3 "$SRC/build_appimage/linuxdeployqt6.py/linuxdeployqt6.py" -force \
+# linuxdeployqt6.py runs with the build machine's own Python, as in upstream's
+# Ubuntu 22.04 image (3.10), not with a newer one on the PATH (GitHub's
+# runners have 3.15 from setup-python): from Python 3.15 on, argparse names
+# its -h/-help option "help" and the script, which reads args.h, fails.
+PY=/usr/bin/python3
+[ -x "$PY" ] || PY=python3
+"$PY" -c 'import sys; sys.exit(sys.version_info >= (3, 15))' || {
+    echo "::error::upstream's linuxdeployqt6.py needs Python < 3.15 (args.h); $PY is $("$PY" -V 2>&1)"; exit 1; }
+"$PY" "$SCRIPTS/qml_import_all.py" "$QT/qml" "$WORK/qmlscan/AllQtModules.qml"
+"$PY" "$SRC/build_appimage/linuxdeployqt6.py/linuxdeployqt6.py" -force \
     -qtdir "$QT" -out-dir "$APPDIR" "$EXE" \
     -qmlscandir "$SRC" -qmlscandir "$WORK/qmlscan"
 
