@@ -161,9 +161,15 @@ jobs:
           Copy-Item (Join-Path $ssl.DirectoryName "libssl-3-x64.dll") $stage
           Copy-Item (Join-Path $ssl.DirectoryName "libcrypto-3-x64.dll") $stage
           Copy-Item "$env:QT_ROOT_DIR\plugins\tls\qopensslbackend.dll" (Join-Path $stage "tls")
+          # The offscreen and minimal platform plugins, which upstream's
+          # build_win64.sh ships (it copies the whole platforms directory) and
+          # windeployqt leaves out; the Android APK has them as well.
+          Copy-Item "$env:QT_ROOT_DIR\plugins\platforms\qoffscreen.dll" (Join-Path $stage "platforms")
+          Copy-Item "$env:QT_ROOT_DIR\plugins\platforms\qminimal.dll" (Join-Path $stage "platforms")
           foreach ($f in @("vcruntime140.dll", "msvcp140.dll", "SDL3.dll", "Qt6Core.dll", "opengl32sw.dll",
                            "libssl-3-x64.dll", "libcrypto-3-x64.dll", "tls\qopensslbackend.dll",
-                           "platforms\qwindows.dll", "qml\QtQuick\qmldir",
+                           "platforms\qwindows.dll", "platforms\qoffscreen.dll", "platforms\qminimal.dll",
+                           "qml\QtQuick\qmldir",
                            "qml\QtLocation\qmldir", "qml\Qt3D\Core\qmldir",
                            "qml\QtQuick\Particles\qmldir", "qml\QtQuick\LocalStorage\qmldir",
                            "qml\QtQml\XmlListModel\qmldir", "qml\Qt\labs\settings\qmldir",
