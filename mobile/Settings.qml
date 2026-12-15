@@ -129,8 +129,8 @@ Item {
             GridLayout {
                 width: parent.width
                 flow: GridLayout.TopToBottom
-                // Four header and group pairs, two pairs per column on tablets and in landscape
-                rows: metrics.tablet || metrics.horizontal ? 4 : 8
+                // Header and group pairs must stay in one column, so rows is even. Two columns on tablets and in landscape
+                rows: 2 * Math.ceil(children.length / (metrics.tablet || metrics.horizontal ? 4 : 2))
                 uniformCellWidths: true
                 columnSpacing: 14
                 rowSpacing: 8
@@ -311,6 +311,22 @@ Item {
                         checked: VescIf.showFwUpdateAvailable()
                     }
                 }
+
+                SectionHeader {
+                    text: "Storage"
+                }
+
+                SettingGroup {
+                    ItemDelegate {
+                        Layout.fillWidth: true
+                        onClicked: cachedFiles.open()
+
+                        contentItem: Text {
+                            text: qsTr("Cached Files")
+                            color: Utility.getAppHexColor("titleText")
+                        }
+                    }
+                }
             }
         }
 
@@ -360,6 +376,10 @@ Item {
 
             VescIf.commands().emitEmptySetupValues()
         }
+    }
+
+    CachedFiles {
+        id: cachedFiles
     }
 
     SheetDialog {
