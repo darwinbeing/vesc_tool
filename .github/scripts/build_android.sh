@@ -78,6 +78,10 @@ SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
 (set +o pipefail; yes | "$SDKMANAGER" --licenses > /dev/null)
 "$SDKMANAGER" "ndk;$NDK_VERSION" "platforms;$COMPILE_SDK" "build-tools;$BUILD_TOOLS"
 NDK_DIR="$SDK_DIR/ndk/$NDK_VERSION"
+# Qt's toolchain file takes the NDK from ANDROID_NDK_ROOT, which the runner
+# presets to its default NDK; with another NDK than -DANDROID_NDK the build
+# gets -isystem <sysroot>/usr/include ahead of libc++'s headers and fails.
+export ANDROID_NDK_ROOT="$NDK_DIR"
 
 step "2. Configuring VESC Tool $APP_VERSION ($ABIS)"
 cmake -S "$REPO_DIR" -B "$BUILD_DIR" -G Ninja \
