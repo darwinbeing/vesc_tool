@@ -53,13 +53,6 @@ jobs:
           export PRERELEASE="${{ inputs.prerelease }}"
           bash .workflow-src/.github/scripts/generate_release_notes.sh
         shell: bash
-      - name: Install Linux build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential ninja-build \
-            libgl1-mesa-dev libxkbcommon-dev libxkbcommon-x11-dev \
-            libbluetooth-dev '^libxcb.*-dev' libx11-xcb-dev \
-            libglu1-mesa-dev libxrender-dev libxi-dev librsvg2-bin patchelf
       - name: Install Qt 6.12.0
         uses: jurplel/install-qt-action@v4
         with:
@@ -70,37 +63,8 @@ jobs:
           modules: qt5compat qtconnectivity qtserialport qtserialbus qtpositioning qtlocation qt3d qtquick3d qtshadertools qtimageformats qttasktree
           cache: 'true'
           cache-key-prefix: install-qt-action-qt6
-      - name: Install SDL3
-        run: |
-          set -e
-          # ubuntu-22.04 has no libsdl3 package; build a pinned release so
-          # find_package(SDL3) resolves.
-          SDL3_VER=3.2.10
-          curl -fLs -o /tmp/sdl3.tar.gz https://github.com/libsdl-org/SDL/releases/download/release-${SDL3_VER}/SDL3-${SDL3_VER}.tar.gz
-          tar -xzf /tmp/sdl3.tar.gz -C /tmp
-          # Installed into its own prefix instead of /usr/local; no sudo needed.
-          SDL3_PREFIX="$RUNNER_TEMP/sdl3"
-          cmake -S /tmp/SDL3-${SDL3_VER} -B /tmp/sdl3-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_INSTALL_PREFIX="$SDL3_PREFIX" -DCMAKE_INSTALL_LIBDIR=lib
-          cmake --build /tmp/sdl3-build --parallel
-          cmake --install /tmp/sdl3-build
-          test -f "$SDL3_PREFIX/lib/libSDL3.so.0"
-          echo "SDL3_PREFIX=$SDL3_PREFIX" >> "$GITHUB_ENV"
-      - name: Configure
-        run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$SDL3_PREFIX"
-      - name: Build
-        run: cmake --build build --parallel
-      - name: Package AppImage
-        # Packaged like upstream's build_appimage (linuxdeployqt6.py and the
-        # appimagetool of the source tree, with upstream's desktop entry and
-        # icon), plus all modules of the QML trees, SQLite, SDL3, the xcb
-        # helper libraries and a PNG icon; see the script.
-        run: |
-          bash .workflow-src/.github/scripts/package_appimage.sh . "build/vesc_tool_${PACKAGE_VERSION}" \
-            "$QT_ROOT_DIR" VESC_Tool-linux-Qt6.AppImage "$SDL3_PREFIX/lib/libSDL3.so.0"
-      - name: Run-time check of the AppImage
-        run: bash .workflow-src/.github/scripts/check_appimage.sh VESC_Tool-linux-Qt6.AppImage
+      - name: Build and package
+        run: bash .workflow-src/.github/scripts/build_linux.sh
       - name: Upload Release
         uses: svenstaro/upload-release-action@v2
         with:

@@ -4,7 +4,7 @@ upstream's Windows build ships whole (build_win64.sh copies qml/QtQuick,
 QtQml, Qt5Compat, QtCore, Qt, Qt3D, QtLocation and QtPositioning).
 
 The desktop packaging scans the repository for QML imports; with this file
-in it, windeployqt, macdeployqt and linuxdeploy deploy all those modules,
+in it, windeployqt, macdeployqt and linuxdeployqt6.py deploy all those modules,
 with the libraries they need, and not only the ones VESC Tool's own QML
 imports. QML loaded at run time (device packages, scripts) can then use
 any of them, as with upstream's packages. The file is only scanned, never

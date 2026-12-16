@@ -54,13 +54,6 @@ jobs:
         with:
           ref: ${{ github.sha }}
           path: .workflow-src
-      - name: Install Linux build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential ninja-build \
-            libgl1-mesa-dev libxkbcommon-dev libxkbcommon-x11-dev \
-            libbluetooth-dev '^libxcb.*-dev' libx11-xcb-dev \
-            libglu1-mesa-dev libxrender-dev libxi-dev patchelf librsvg2-bin
       - name: Install Qt 6.12.0
         uses: jurplel/install-qt-action@v4
         with:
@@ -69,32 +62,8 @@ jobs:
           target: desktop
           arch: linux_gcc_64
           modules: qt5compat qtconnectivity qtserialport qtserialbus qtpositioning qtlocation qt3d qtquick3d qtshadertools qtimageformats qttasktree
-      - name: Install SDL3
-        run: |
-          set -e
-          SDL3_VER=3.2.10
-          curl -fLs -o /tmp/sdl3.tar.gz https://github.com/libsdl-org/SDL/releases/download/release-${SDL3_VER}/SDL3-${SDL3_VER}.tar.gz
-          tar -xzf /tmp/sdl3.tar.gz -C /tmp
-          # Installed into its own prefix instead of /usr/local; no sudo needed.
-          cmake -S /tmp/SDL3-${SDL3_VER} -B /tmp/sdl3-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/sdl3" -DCMAKE_INSTALL_LIBDIR=lib
-          cmake --build /tmp/sdl3-build --parallel
-          cmake --install /tmp/sdl3-build
-          echo "SDL3_PREFIX=$RUNNER_TEMP/sdl3" >> "$GITHUB_ENV"
-      - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$SDL3_PREFIX" -DVT_BUILD_TESTS=ON
-      - name: Build
-        run: cmake --build build --parallel
-      - name: Unit tests
-        run: ctest --test-dir build --output-on-failure
-      - name: Package AppImage
-        # As the Linux-qt6 release job packages it (see the script), so that
-        # packaging problems show before a release.
-        run: |
-          bash .workflow-src/.github/scripts/package_appimage.sh . "build/vesc_tool_$(sed -n 's/^set(VT_VERSION \(.*\))$/\1/p' CMakeLists.txt)" \
-            "$QT_ROOT_DIR" VESC_Tool-linux-Qt6.AppImage "$SDL3_PREFIX/lib/libSDL3.so.0"
-      - name: Run-time check of the AppImage
-        run: bash .workflow-src/.github/scripts/check_appimage.sh VESC_Tool-linux-Qt6.AppImage
+      - name: Build, test and package
+        run: bash .workflow-src/.github/scripts/build_linux.sh --tests
 
   windows:
     runs-on: windows-2022
@@ -126,46 +95,8 @@ jobs:
           # at the servicing build the runner has. Upstream's xwin build uses
           # 10.0.22621. The next step fails if Qt's version is another one.
           sdk: 10.0.26100.0
-      - name: Check the Windows SDK against Qt's
-        shell: pwsh
-        run: .workflow-src/.github/scripts/check_windows_sdk.ps1
-      - name: Install SDL3
-        shell: pwsh
-        run: |
-          $ver = "3.2.10"
-          $url = "https://github.com/libsdl-org/SDL/releases/download/release-$ver/SDL3-devel-$ver-VC.zip"
-          Invoke-WebRequest -Uri $url -OutFile "$env:RUNNER_TEMP\sdl3.zip"
-          Expand-Archive -Path "$env:RUNNER_TEMP\sdl3.zip" -DestinationPath "$env:RUNNER_TEMP\sdl3" -Force
-          echo "CMAKE_PREFIX_PATH=$env:RUNNER_TEMP\sdl3\SDL3-$ver" >> $env:GITHUB_ENV
-      - name: Put Visual Studio's clang-cl on the PATH
-        # The windows-release CMake preset builds C and C++ with clang-cl
-        # (LispBM needs GNU C extensions that cl.exe lacks). This is the clang-cl
-        # of Visual Studio's "C++ Clang tools for Windows" component, matched to
-        # its STL (clang 19 with Visual Studio 2022 17.14); upstream builds with
-        # LLVM 21.1.8 (install_win64_toolchain.sh). The image's standalone LLVM
-        # in C:\Program Files\LLVM is not used.
-        shell: pwsh
-        run: |
-          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Llvm.Clang -property installationPath
-          if (-not $vs) { Write-Error "No Visual Studio with the C++ Clang tools component"; exit 1 }
-          $bin = Join-Path $vs "VC\Tools\Llvm\x64\bin"
-          $clang = Join-Path $bin "clang-cl.exe"
-          if (-not (Test-Path $clang)) { Write-Error "$clang not found"; exit 1 }
-          & $clang --version
-          Add-Content -Path $env:GITHUB_PATH -Value $bin
-      - name: Configure
-        run: |
-          $clang = (Get-Command clang-cl).Source
-          Write-Host "clang-cl: $clang"
-          if ($clang -notlike "*\VC\Tools\Llvm\x64\bin\clang-cl.exe") { Write-Error "clang-cl is not Visual Studio's: $clang"; exit 1 }
-          cmake --preset windows-release -DVT_BUILD_TESTS=ON
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Select-String -Path build\windows-release\CMakeCache.txt -Pattern '^CMAKE_(LINKER|AR|MT|RC_COMPILER):' | ForEach-Object { $_.Line }
-      - name: Build
-        run: cmake --build --preset windows-release
-      - name: Unit tests
-        run: ctest --test-dir build/windows-release --output-on-failure
+      - name: Build and test
+        run: .workflow-src/.github/scripts/build_windows.ps1 -Tests -NoPackage
 
   android:
     runs-on: ubuntu-22.04
@@ -173,24 +104,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.vt_ver }}
-      - name: Install Ninja
-        # Ninja, not the default Unix Makefiles: with Makefiles an unbounded
-        # cmake --build --parallel is make -j without a limit, which ran the
-        # runner out of memory, and Qt warns that multi-ABI builds need Ninja.
-        run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Checkout Workflow Scripts
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: .workflow-src
       - name: Set up JDK 21
         # JDK 21 as in upstream's Android build (docker_build_android: openjdk-21).
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
-      - name: Install Android NDK r27c 27.2.12479018 (required by Qt 6.12)
-        run: |
-          set -e
-          yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null
-          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" \
-            "ndk;27.2.12479018" "platforms;android-36" "build-tools;36.0.0"
-          echo "ANDROID_NDK_ROOT=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
       - name: Install Qt 6.12.0 (host - linux desktop, for androiddeployqt/qmlimportscanner)
         uses: jurplel/install-qt-action@v4
         with:
@@ -221,55 +145,8 @@ jobs:
           target: android
           arch: android_arm64_v8a
           modules: qt5compat qtconnectivity qtserialport qtserialbus qtpositioning qtlocation qt3d qtquick3d qtshadertools qtimageformats qttasktree
-      - name: Configure
-        run: >
-          cmake -S . -B build -G Ninja
-          -DCMAKE_TOOLCHAIN_FILE=$QT_ROOT_DIR/lib/cmake/Qt6/qt.toolchain.cmake
-          -DQT_HOST_PATH=$QT_HOST_PATH
-          -DCMAKE_BUILD_TYPE=Release
-          -DANDROID_ABI=arm64-v8a
-          -DQT_ANDROID_ABIS="arm64-v8a;armeabi-v7a"
-          -DQT_ANDROID_SIGN_APK=ON
-          -DANDROID_PLATFORM=android-28
-          -DANDROID_SDK_ROOT=$ANDROID_SDK_ROOT
-          -DANDROID_NDK=$ANDROID_NDK_ROOT
-          -DVT_ANDROID_COMPILE_SDK=android-36
-          -DQT_ANDROID_SDK_BUILD_TOOLS_REVISION=36.0.0
       - name: Build
-        # Signed with upstream's public test key, as android-qt6.yml does.
-        env:
-          QT_ANDROID_KEYSTORE_PATH: ${{ github.workspace }}/vesc_not_play_key.keystore
-          QT_ANDROID_KEYSTORE_ALIAS: vesc_key2
-          QT_ANDROID_KEYSTORE_STORE_PASS: abc123456
-          QT_ANDROID_KEYSTORE_KEY_PASS: abc123456
-        run: cmake --build build --parallel
-      - name: Check APK
-        run: |
-          set -e
-          APK=build/android-build/vesc_tool.apk
-          BT="$ANDROID_SDK_ROOT/build-tools/36.0.0"
-          "$BT/apksigner" verify --print-certs "$APK"
-          badging=$("$BT/aapt2" dump badging "$APK")
-          echo "$badging" | grep -E "^package|sdkVersion|native-code"
-          # The multi-ABI APK carries the arm64 version code of the source.
-          want=$(sed -n 's/^ *set(VT_ANDROID_VERSION_ARM64 \([0-9][0-9]*\)).*/\1/p' CMakeLists.txt)
-          test -n "$want" || { echo "::error::no VT_ANDROID_VERSION_ARM64 in CMakeLists.txt"; exit 1; }
-          echo "$badging" | grep -q "versionCode='$want'" || { echo "::error::APK versionCode is not $want"; exit 1; }
-          echo "$badging" | grep -q "native-code: 'arm64-v8a' 'armeabi-v7a'"
-          # OpenSSL for Qt's TLS backend (cmake/VescToolAndroidOpenSSL.cmake).
-          for abi in arm64-v8a armeabi-v7a; do
-            for lib in libssl_3.so libcrypto_3.so; do
-              unzip -l "$APK" "lib/$abi/$lib" >/dev/null || { echo "::error::APK lacks lib/$abi/$lib"; exit 1; }
-            done
-            # Plugins that qmake's androiddeployqt deploys as well (map service,
-            # minimal platform, certificate-only TLS fallback).
-            for p in geoservices_qtgeoservices_osm platforms_qminimal tls_qcertonlybackend; do
-              unzip -l "$APK" "lib/$abi/libplugins_${p}_$abi.so" >/dev/null || { echo "::error::APK lacks the $p plugin for $abi"; exit 1; }
-            done
-          done
-          # Compiled against android-36, as upstream's recipe (not the runner's
-          # SDK extension platforms).
-          grep -x 'androidCompileSdkVersion=android-36' build/android-build/gradle.properties || { echo "::error::not compiled against android-36"; grep -i compileSdk build/android-build/gradle.properties; exit 1; }
+        run: bash .workflow-src/.github/scripts/build_android.sh --no-package
 
   macos:
     # Runner chosen with the mac_runner input (default macos-26-intel, Intel;
@@ -291,6 +168,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.vt_ver }}
+      - name: Checkout Workflow Scripts
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: .workflow-src
       - name: Select Xcode
         # Qt 6.12 no longer needs an older Xcode (6.8 referenced AGL, removed in
         # Xcode 26); use the newest stable one on the image.
@@ -305,62 +187,8 @@ jobs:
           target: desktop
           arch: clang_64
           modules: qt5compat qtconnectivity qtserialport qtserialbus qtpositioning qtlocation qt3d qtquick3d qtshadertools qtimageformats qttasktree
-      - name: Minimum macOS
-        # Qt's own minimum macOS (QT_SUPPORTED_MIN_MACOS_VERSION). CMakeLists.txt
-        # builds the app for it; SDL3 has to match.
-        run: |
-          v=$(sed -n 's/.*set(QT_SUPPORTED_MIN_MACOS_VERSION "\([0-9.]*\)").*/\1/p' "$QT_ROOT_DIR/lib/cmake/Qt6/Qt6ConfigExtras.cmake")
-          test -n "$v"
-          echo "Minimum macOS: $v"
-          echo "VT_MACOS_MIN=$v" >> "$GITHUB_ENV"
-      - name: Install Ninja
-        run: brew install ninja
-      - name: Install SDL3
-        run: |
-          set -e
-          SDL3_VER=3.2.10
-          curl -fLs -o /tmp/sdl3.tar.gz https://github.com/libsdl-org/SDL/releases/download/release-${SDL3_VER}/SDL3-${SDL3_VER}.tar.gz
-          tar -xzf /tmp/sdl3.tar.gz -C /tmp
-          # Own prefix, not /usr/local (Homebrew's on Intel runners); no sudo.
-          # Universal whatever the app's architecture, as in mac-qt6.yml.
-          cmake -S /tmp/SDL3-${SDL3_VER} -B /tmp/sdl3-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/sdl3" -DCMAKE_INSTALL_LIBDIR=lib \
-            -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64" \
-            -DCMAKE_OSX_DEPLOYMENT_TARGET=$VT_MACOS_MIN
-          cmake --build /tmp/sdl3-build --parallel
-          cmake --install /tmp/sdl3-build
-          echo "SDL3_PREFIX=$RUNNER_TEMP/sdl3" >> "$GITHUB_ENV"
-      - name: Configure
-        run: >
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-          -DCMAKE_PREFIX_PATH="$SDL3_PREFIX" -DCMAKE_OSX_ARCHITECTURES=${{ matrix.arch }}
-          -DVT_BUILD_TESTS=ON
-      - name: Build
-        run: cmake --build build --parallel
-      - name: Unit tests
-        # Runs where the runner can execute the built architecture: natively,
-        # or x86_64 on Apple Silicon through Rosetta when it is installed.
-        run: |
-          host=$(uname -m)
-          if [ "$host" = "${{ matrix.arch }}" ] || { [ "${{ matrix.arch }}" = x86_64 ] && arch -x86_64 /usr/bin/true 2>/dev/null; }; then
-            ctest --test-dir build --output-on-failure
-          else
-            echo "::notice::Unit tests skipped: a $host runner cannot run ${{ matrix.arch }} code"
-          fi
-      - name: Check architecture and minimum macOS
-        run: |
-          archs=$(lipo -archs "build/VESC Tool.app/Contents/MacOS/VESC Tool")
-          echo "VESC Tool: $archs"
-          test "$archs" = "${{ matrix.arch }}"
-          sdl=$(lipo -archs "$SDL3_PREFIX/lib/libSDL3.0.dylib" | tr ' ' '\n' | sort | xargs)
-          echo "SDL3: $sdl (expected: arm64 x86_64)"
-          test "$sdl" = "arm64 x86_64"
-          minos() { otool -l "$1" | awk '/LC_BUILD_VERSION/{f=1} f && /minos/{print $2; exit}'; }
-          app_min=$(minos "build/VESC Tool.app/Contents/MacOS/VESC Tool")
-          sdl_min=$(minos "$SDL3_PREFIX/lib/libSDL3.0.dylib")
-          echo "minimum macOS: app $app_min, SDL3 $sdl_min (expected: $VT_MACOS_MIN)"
-          test "$app_min" = "$VT_MACOS_MIN"
-          test "$sdl_min" = "$VT_MACOS_MIN"
+      - name: Build and test
+        run: bash .workflow-src/.github/scripts/build_macos.sh --arch ${{ matrix.arch }} --tests --no-package
 
   ios:
     # Runner chosen with the mac_runner input (see the macos job).
@@ -396,27 +224,5 @@ jobs:
           target: ios
           arch: ios
           modules: qt5compat qtconnectivity qtserialbus qtpositioning qtlocation qt3d qtquick3d qtshadertools qtimageformats qttasktree
-      - name: Patch Qt's iOS platform plugin
-        # Upstream builds its iOS app with Qt's iOS plugin patched by
-        # ios/qt/*.patch (high refresh rates on ProMotion displays); the
-        # script rebuilds the patched source file into libqios.a.
-        run: bash .workflow-src/.github/scripts/patch_qt_ios.sh "$QT_ROOT_DIR" "$QT_HOST_PATH" ios/qt/*.patch
-      - name: Configure
-        run: >
-          cmake -S . -B build -G Xcode
-          -DCMAKE_TOOLCHAIN_FILE=$QT_ROOT_DIR/lib/cmake/Qt6/qt.toolchain.cmake
-          -DQT_HOST_PATH=$QT_HOST_PATH
-          -DCMAKE_BUILD_TYPE=Release
       - name: Build
-        run: >
-          cmake --build build --config Release --
-          -sdk iphonesimulator CODE_SIGNING_ALLOWED=NO
-      - name: Check the app
-        run: |
-          APP=$(find build -maxdepth 2 -name 'VESC Tool.app' -path '*iphonesimulator*' | head -1)
-          test -d "$APP" || { echo "::error::no app built"; exit 1; }
-          # The launch screen's image and the patched Qt iOS plugin (its
-          # high refresh rate code reads CADisableMinimumFrameDurationOnPhone).
-          test -f "$APP/LaunchImage.png" || { echo "::error::the app lacks LaunchImage.png"; exit 1; }
-          strings -a "$APP/VESC Tool" | grep -c CADisableMinimumFrameDurationOnPhone > /dev/null \
-            || { echo "::error::the app lacks the patched Qt iOS plugin"; exit 1; }
+        run: bash .workflow-src/.github/scripts/build_ios.sh --simulator

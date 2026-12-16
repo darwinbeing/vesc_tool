@@ -1,5 +1,5 @@
-// Run-time check of a packaged desktop build (check_appimage.sh,
-// check_windows.ps1), loaded with "--loadQml package_probe.qml". It prints
+// Run-time check of a packaged desktop build (build_linux.sh,
+// build_windows.ps1), loaded with "--loadQml package_probe.qml". It prints
 // PROBE lines that the checks look for: the map service of the log viewer
 // (geoservices plugins) and QtQuick.LocalStorage (SQLite).
 import QtQuick

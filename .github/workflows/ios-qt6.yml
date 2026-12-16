@@ -92,33 +92,8 @@ jobs:
           modules: qt5compat qtconnectivity qtserialbus qtpositioning qtlocation qt3d qtquick3d qtshadertools qtimageformats qttasktree
           cache: 'true'
           cache-key-prefix: install-qt-action-qt6-ios
-      - name: Patch Qt's iOS platform plugin
-        # Upstream builds its iOS app with Qt's iOS plugin patched by
-        # ios/qt/*.patch (high refresh rates on ProMotion displays); the
-        # script rebuilds the patched source file into libqios.a.
-        run: bash .workflow-src/.github/scripts/patch_qt_ios.sh "$QT_ROOT_DIR" "$QT_HOST_PATH" ios/qt/*.patch
-      - name: Configure
-        run: |
-          cmake -S . -B build -G Xcode \
-            -DCMAKE_TOOLCHAIN_FILE=$QT_ROOT_DIR/lib/cmake/Qt6/qt.toolchain.cmake \
-            -DQT_HOST_PATH=$QT_HOST_PATH \
-            -DCMAKE_BUILD_TYPE=Release
-      - name: Build (unsigned device)
-        run: >
-          cmake --build build --config Release --
-          -sdk iphoneos -arch arm64
-          CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO
-      - name: Package .app -> .zip
-        run: |
-          APP="build/Release-iphoneos/VESC Tool.app"
-          test -d "$APP"
-          # The launch screen's image and the patched Qt iOS plugin (its
-          # high refresh rate code reads CADisableMinimumFrameDurationOnPhone).
-          test -f "$APP/LaunchImage.png" || { echo "::error::the app lacks LaunchImage.png"; exit 1; }
-          strings -a "$APP/VESC Tool" | grep -c CADisableMinimumFrameDurationOnPhone > /dev/null \
-            || { echo "::error::the app lacks the patched Qt iOS plugin"; exit 1; }
-          ditto -c -k --sequesterRsrc --keepParent "$APP" \
-            "VESC_Tool-ios-Qt6.zip"
+      - name: Build and package
+        run: bash .workflow-src/.github/scripts/build_ios.sh
       - name: Upload Release
         uses: svenstaro/upload-release-action@v2
         with:
