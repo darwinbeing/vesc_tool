@@ -96,7 +96,7 @@ curl -fLsS "https://github.com/libsdl-org/SDL/releases/download/release-$SDL3_VE
   | tar -xz -C "$WORK_DIR"
 cmake -S "$WORK_DIR/SDL3-$SDL3_VERSION" -B "$WORK_DIR/sdl3-build" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$SDL3_PREFIX" -DCMAKE_INSTALL_LIBDIR=lib \
-  -DCMAKE_OSX_ARCHITECTURES="$ARCHS" -DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOS_MIN"
+  -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64" -DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOS_MIN"
 cmake --build "$WORK_DIR/sdl3-build"
 cmake --install "$WORK_DIR/sdl3-build"
 test -f "$SDL3_LIB"

@@ -1,7 +1,7 @@
 name: Build-qt6
 
-# Compile check of the Qt6 (CMake) source on all six platforms: Linux,
-# Windows (clang-cl preset), Android, macOS arm64 + x86_64 and iOS. Publishes
+# Compile check of the Qt6 (CMake) source on all platforms: Linux,
+# Windows (clang-cl preset), Android, macOS (universal) and iOS. Publishes
 # nothing. Started by hand (a full run takes ~40 minutes and Apple Silicon
 # runners are often unavailable) or called by upstream-sync.yaml to verify an
 # automatic merge of master into qt6-port before qt6-port is moved to it. It
@@ -150,20 +150,11 @@ jobs:
 
   macos:
     # Runner chosen with the mac_runner input (default macos-26-intel, Intel;
-    # macos-26 for Apple Silicon). Builds for the other architecture are
-    # cross-compiled. Qt's clang_64 package is universal and SDL3 is built
-    # universal too, as for the release DMGs; the lipo and minimum-macOS
-    # checks verify each app.
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: arm64
-            native_runner: macos-26
-          - arch: x86_64
-            native_runner: macos-26-intel
-    name: macos (${{ matrix.arch }})
-    runs-on: ${{ inputs.mac_runner == 'native' && matrix.native_runner || inputs.mac_runner || 'macos-26-intel' }}
+    # macos-26 for Apple Silicon). The universal app, as for the release DMG:
+    # the slice for the other architecture is cross-compiled. Qt's clang_64
+    # package is universal and SDL3 is built universal too; the lipo and
+    # minimum-macOS checks verify the app.
+    runs-on: ${{ inputs.mac_runner == 'native' && 'macos-26' || inputs.mac_runner || 'macos-26-intel' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -188,7 +179,7 @@ jobs:
           arch: clang_64
           modules: qt5compat qtconnectivity qtserialport qtserialbus qtpositioning qtlocation qt3d qtquick3d qtshadertools qtimageformats qttasktree
       - name: Build and test
-        run: bash .workflow-src/.github/scripts/build_macos.sh --arch ${{ matrix.arch }} --tests --no-package
+        run: bash .workflow-src/.github/scripts/build_macos.sh --tests --no-package
 
   ios:
     # Runner chosen with the mac_runner input (see the macos job).
