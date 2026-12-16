@@ -418,6 +418,9 @@
               <item>
                <widget class="QToolButton" name="actionKeyboardControlButton"/>
               </item>
+              <item>
+               <widget class="QToolButton" name="actionGamepadControlButton"/>
+              </item>
              </layout>
             </item>
            </layout>
@@ -1491,6 +1494,17 @@ p, li { white-space: pre-wrap; }
    </property>
    <property name="toolTip">
     <string>Stream BMS realtime data</string>
+   </property>
+  </action>
+  <action name="actionGamepadControl">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>Gamepad Control</string>
+   </property>
+   <property name="toolTip">
+    <string>Use Gamepad Control</string>
    </property>
   </action>
   <action name="actionParameterEditorCustomConf0">

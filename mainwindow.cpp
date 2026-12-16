@@ -204,6 +204,7 @@ MainWindow::MainWindow(QWidget *parent) :
     QIcon mycon = QIcon(Utility::getIcon("icons/keys_off.png"));
     mycon.addPixmap(Utility::getIcon("icons/keys_on.png"), QIcon::Normal, QIcon::On);
     ui->actionKeyboardControl->setIcon(mycon);
+    ui->actionGamepadControl->setIcon(Utility::getIcon("icons/Controller-96.png"));
     mycon = QIcon(Utility::getIcon("icons/rt_off.png"));
     mycon.addPixmap(Utility::getIcon("icons/rt_on.png"), QIcon::Normal, QIcon::On);
     ui->actionRtData->setIcon(mycon);
@@ -327,6 +328,9 @@ MainWindow::MainWindow(QWidget *parent) :
         key->setDefaultAction(findChild<QAction*>(key->objectName().chopped(6)));
     }
     ui->stopKeyLabel->setAttribute(Qt::WA_TransparentForMouseEvents);
+    // The gamepad key under the keyboard key makes the right column of live keys one key longer. The left
+    // column stays at the top instead of spreading its keys over that height.
+    ui->liveKeysColumns->setAlignment(ui->liveKeysLeft, Qt::AlignTop);
 
     auto *viewMenu = new QMenu(tr("&View"), this);
     menuBar()->insertMenu(ui->menuWizards->menuAction(), viewMenu);
@@ -2578,6 +2582,15 @@ void MainWindow::on_actionParameterEditorAppconf_triggered()
     p->setAttribute(Qt::WA_DeleteOnClose);
     p->setParams(mVesc->appConfig());
     p->show();
+}
+
+void MainWindow::on_actionGamepadControl_triggered(bool checked)
+{
+    mPreferences->setUseGamepadControl(checked);
+
+    if (!mPreferences->isUsingGamepadControl()) {
+        ui->actionGamepadControl->setChecked(false);
+    }
 }
 
 void MainWindow::on_actionPreferences_triggered()
