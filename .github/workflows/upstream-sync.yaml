@@ -208,15 +208,23 @@ jobs:
       SHA: ${{ needs.merge.outputs.sha }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
+      - name: Check out the merge
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
+          fetch-depth: 0
       - name: Fast-forward ${{ env.TARGET }}
+        id: ff
+        # No force: GitHub refuses anything but a fast-forward.
+        uses: ad-m/github-push-action@v1
+        with:
+          branch: ${{ env.TARGET }}
+      - name: Could not fast-forward
+        if: failure() && steps.ff.outcome == 'failure'
         run: |
-          set -euo pipefail
-          # force=false: GitHub refuses anything but a fast-forward.
-          if ! gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/$TARGET" \
-                -f sha="$SHA" -F force=false > /dev/null; then
-            echo "Could not fast-forward $TARGET to $SHA (see the API error above): $TARGET moved during the build (the next run merges again), the merge changes .github/workflows/ (which GITHUB_TOKEN may not push), or a branch protection rule refused it." | tee -a "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
+          echo "Could not fast-forward $TARGET to $SHA (see the push error above): $TARGET moved during the build (the next run merges again), the merge changes .github/workflows/ (which GITHUB_TOKEN may not push), or a branch protection rule refused it." | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Delete ${{ env.STAGING }}
+        run: |
           echo "$TARGET fast-forwarded to $SHA." | tee -a "$GITHUB_STEP_SUMMARY"
           gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$STAGING" || true
       - name: Start CreateRelease
