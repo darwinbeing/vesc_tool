@@ -10,6 +10,7 @@ target_sources(vesc_tool PRIVATE
     displaybar.cpp displaybar.h
     displaypercentage.cpp displaypercentage.h
     helpdialog.cpp helpdialog.h helpdialog.ui
+    motorcalculator.cpp motorcalculator.h
     cachemanager.cpp cachemanager.h
     helppanel.cpp helppanel.h
     knowledgebase.cpp knowledgebase.h

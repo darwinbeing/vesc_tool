@@ -36,6 +36,7 @@
 #include "startupwizard.h"
 #include "widgets/experimentplot.h"
 #include "widgets/helpdialog.h"
+#include "widgets/motorcalculator.h"
 #include "widgets/helppanel.h"
 #include "widgets/cachemanager.h"
 #include "widgets/scripteditor.h"
@@ -2596,6 +2597,11 @@ void MainWindow::on_actionGamepadControl_triggered(bool checked)
 void MainWindow::on_actionPreferences_triggered()
 {
     mPreferences->show();
+}
+
+void MainWindow::on_actionMotorCalculator_triggered()
+{
+    (new MotorCalculator(mVesc->mcConfig(), this))->show();
 }
 
 void MainWindow::on_actionParameterEditorInfo_triggered()
