@@ -10,8 +10,8 @@ jobs:
   cleanup:
     runs-on: ubuntu-22.04
     steps:
-      - name: Delete old workflow runs (keep 10 most recent per workflow)
+      - name: Delete old workflow runs (keep the most recent per workflow)
         uses: Mattraks/delete-workflow-runs@v2
         with:
           retain_days: 0
-          keep_minimum_runs: 10
+          keep_minimum_runs: 1
