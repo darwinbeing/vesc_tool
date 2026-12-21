@@ -55,10 +55,11 @@ append_line() {
 }
 
 # Sort score-prefixed lines descending, keep the top N, strip the score column.
+# sed reads all of its input: head would exit early and fail sort (Broken pipe).
 select_top_entries() {
   local lines="$1" limit="$2"
   [ -z "${lines}" ] && return 0
-  printf '%s\n' "${lines}" | sort -rn | head -n "${limit}" | cut -f2-
+  printf '%s\n' "${lines}" | sort -rn | sed -n "1,${limit}p" | cut -f2-
 }
 
 is_trivial_subject() {
