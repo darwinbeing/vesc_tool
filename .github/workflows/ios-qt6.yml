@@ -8,11 +8,6 @@ on:
         required: true
         default: "qt6-port"
         type: string
-      release_notes:
-        description: "Release Notes"
-        required: false
-        default: ""
-        type: string
       prerelease:
         description: "Release as Prerelease"
         required: true
@@ -52,17 +47,12 @@ jobs:
       - name: Setup
         env:
           ACTIONS_ALLOW_UNSECURE_COMMANDS: 'true'
-          CUSTOM_RELEASE_NOTES: ${{ inputs.release_notes }}
         id: GetVersion
         shell: bash
         run: |
           VT_VERSION=$(grep -m1 'set(VT_VERSION' CMakeLists.txt | sed 's/.*set(VT_VERSION //; s/).*//')
           echo "VERSION=${VT_VERSION}" >> $GITHUB_OUTPUT
           echo "PACKAGE_VERSION=${VT_VERSION}" >> $GITHUB_ENV
-          export VT_VERSION
-          export VT_REF="${{ inputs.vt_ver }}"
-          export PRERELEASE="${{ inputs.prerelease }}"
-          bash .workflow-src/.github/scripts/generate_release_notes.sh
       - name: Select Xcode
         # Newest stable Xcode on the image (the macOS 26 images only have Xcode
         # 26; the Live Activity extension needs at least the iOS 18 SDK). The old
@@ -102,6 +92,5 @@ jobs:
           asset_name: VESC_Tool-ios-Qt6.zip
           tag: ${{ steps.GetVersion.outputs.VERSION }}
           release_name: Release ${{ steps.GetVersion.outputs.VERSION }}
-          body: ${{ steps.GetVersion.outputs.RELEASE_NOTES }}
           overwrite: true
           prerelease: ${{ inputs.prerelease }}
