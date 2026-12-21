@@ -28,10 +28,18 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QBuffer>
+#include <QSet>
 #include <QUrl>
 #include <cmath>
 #include "utility.h"
 #include "lzokay/lzokay.hpp"
+
+// Values from older configurations or firmwares can be outside of the current options, which
+// would show an empty selection.
+static int clampEnum(const ConfigParam &p, int val)
+{
+    return p.enumNames.isEmpty() ? val : qBound(0, val, int(p.enumNames.size()) - 1);
+}
 
 ConfigParams::ConfigParams(QObject *parent) : QObject(parent)
 {
@@ -893,6 +901,9 @@ void ConfigParams::setParamSerial(VByteArray &vb, const QString &name, QObject *
         case CFG_T_ENUM:
         case CFG_T_BOOL: {
             int val = vb.vbPopFrontInt8();
+            if (p.type == CFG_T_ENUM) {
+                val = clampEnum(p, val);
+            }
 
             if (mUpdatesEnabled && (mUpdateOnlyName.isEmpty() || mUpdateOnlyName == name)) {
                 if (p.valInt != val) {
@@ -962,6 +973,7 @@ void ConfigParams::updateParamEnum(QString name, int param, QObject *src)
     if (mParams.contains(name)) {
         ConfigParam &p = mParams[name];
         if (p.type == CFG_T_ENUM) {
+            param = clampEnum(p, param);
             if (p.valInt != param) {
                 p.valInt = param;
                 emit paramChangedEnum(src, name, param);
@@ -1198,9 +1210,11 @@ bool ConfigParams::setXML(QXmlStreamReader &stream, QString configName)
 
     if (nameFound) {
         mConfigVersion = -1;
+        QSet<QString> namesRead;
 
         while (stream.readNextStartElement()) {
             QString name = stream.name().toString();
+            namesRead.insert(name);
 
             if (name == "ConfigVersion") {
                 mConfigVersion = stream.readElementText().toInt();
@@ -1219,6 +1233,7 @@ bool ConfigParams::setXML(QXmlStreamReader &stream, QString configName)
                     break;
 
                 case CFG_T_ENUM:
+                    valInt = clampEnum(p, valInt);
                     if (valInt != p.valInt) {
                         p.valInt = valInt;
                         emit paramChangedEnum(nullptr, name, valInt);
@@ -1259,6 +1274,19 @@ bool ConfigParams::setXML(QXmlStreamReader &stream, QString configName)
             if (stream.hasError()) {
                 qWarning() << "XML ERROR :" << stream.errorString();
                 qWarning() << stream.lineNumber() << stream.columnNumber();
+            }
+        }
+
+        // Firmware 8.00 made foc_sat_comp_mode a bitfield of what uses the saturation model, which came
+        // with foc_sat_iq. In a motor configuration from before that the mode is one of the removed ones,
+        // which would read as those bits, and without it the mode would stay from the configuration that
+        // was loaded before, so it is cleared.
+        const QString satMode = "foc_sat_comp_mode";
+        if (mParams.contains("foc_sat_iq") && !namesRead.contains("foc_sat_iq") && isParamBitfield(satMode)) {
+            ConfigParam &p = mParams[satMode];
+            if (p.valInt != 0) {
+                p.valInt = 0;
+                emit paramChangedInt(nullptr, satMode, 0);
             }
         }
 
@@ -1797,7 +1825,9 @@ QStringList ConfigParams::checkDifference(ConfigParams *config, bool editorSteps
         ConfigParam *thisParam = this->getParam(p);
         ConfigParam *otherParam = config->getParam(p);
 
-        if (thisParam && otherParam) {
+        // Both configurations are compared to the device, which never gets the parameters that are not
+        // transmitted. E.g. the motor description becomes HTML when the configuration is saved as XML.
+        if (thisParam && otherParam && thisParam->transmittable) {
             if (thisParam->type == otherParam->type) {
                 switch (thisParam->type) {
                 case CFG_T_BOOL:
