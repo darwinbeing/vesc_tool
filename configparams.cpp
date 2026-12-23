@@ -35,10 +35,19 @@
 #include "lzokay/lzokay.hpp"
 
 // Values from older configurations or firmwares can be outside of the current options, which
-// would show an empty selection.
-static int clampEnum(const ConfigParam &p, int val)
+// would show an empty selection. Firmware 8.00 runs any motor type but DC as FOC, which is 2 in the
+// configurations of older firmwares.
+static int clampEnum(const QString &name, const ConfigParam &p, int val)
 {
-    return p.enumNames.isEmpty() ? val : qBound(0, val, int(p.enumNames.size()) - 1);
+    if (p.enumNames.isEmpty()) {
+        return val;
+    }
+
+    if (name == "motor_type" && (val < 0 || val >= p.enumNames.size())) {
+        return qMax(0, int(p.enumNames.indexOf("FOC")));
+    }
+
+    return qBound(0, val, int(p.enumNames.size()) - 1);
 }
 
 ConfigParams::ConfigParams(QObject *parent) : QObject(parent)
@@ -485,6 +494,16 @@ int ConfigParams::getParamMaxLen(const QString &name)
     return retVal;
 }
 
+/**
+ * @brief ConfigParams::getParamEnumName
+ * The name of the current option of an enum. The numbers of an option can differ between firmware
+ * versions, such as FOC, which is 0 in the motor type of firmware 8.00 and 2 before.
+ */
+QString ConfigParams::getParamEnumName(const QString &name)
+{
+    return getParamEnumNames(name).value(getParamEnum(name));
+}
+
 QStringList ConfigParams::getParamEnumNames(const QString &name)
 {
     QStringList retVal;
@@ -902,7 +921,7 @@ void ConfigParams::setParamSerial(VByteArray &vb, const QString &name, QObject *
         case CFG_T_BOOL: {
             int val = vb.vbPopFrontInt8();
             if (p.type == CFG_T_ENUM) {
-                val = clampEnum(p, val);
+                val = clampEnum(name, p, val);
             }
 
             if (mUpdatesEnabled && (mUpdateOnlyName.isEmpty() || mUpdateOnlyName == name)) {
@@ -973,7 +992,7 @@ void ConfigParams::updateParamEnum(QString name, int param, QObject *src)
     if (mParams.contains(name)) {
         ConfigParam &p = mParams[name];
         if (p.type == CFG_T_ENUM) {
-            param = clampEnum(p, param);
+            param = clampEnum(name, p, param);
             if (p.valInt != param) {
                 p.valInt = param;
                 emit paramChangedEnum(src, name, param);
@@ -1233,7 +1252,7 @@ bool ConfigParams::setXML(QXmlStreamReader &stream, QString configName)
                     break;
 
                 case CFG_T_ENUM:
-                    valInt = clampEnum(p, valInt);
+                    valInt = clampEnum(name, p, valInt);
                     if (valInt != p.valInt) {
                         p.valInt = valInt;
                         emit paramChangedEnum(nullptr, name, valInt);
@@ -1286,6 +1305,24 @@ bool ConfigParams::setXML(QXmlStreamReader &stream, QString configName)
             ConfigParam &p = mParams[satMode];
             if (p.valInt != 0) {
                 p.valInt = 0;
+                emit paramChangedInt(nullptr, satMode, 0);
+            }
+        }
+
+        // The saturation model of firmware 8.00 had a knee current, foc_sat_ik, until it got its own
+        // inductances at zero current, foc_sat_lq0, with which its saturation currents mean something else.
+        // A motor configuration with the knee current loads without its model, which is off then.
+        if (namesRead.contains("foc_sat_ik") && !mParams.contains("foc_sat_ik") && mParams.contains("foc_sat_lq0")) {
+            for (auto name: {"foc_sat_lq0", "foc_sat_ld0", "foc_sat_lq_floor", "foc_sat_iq", "foc_sat_iqx",
+                 "foc_sat_ix", "foc_sat_ixx", "foc_sat_id", "foc_sat_idd"}) {
+                if (mParams.contains(name) && mParams[name].valDouble != 0.0) {
+                    mParams[name].valDouble = 0.0;
+                    emit paramChangedDouble(nullptr, name, 0.0);
+                }
+            }
+
+            if (isParamBitfield(satMode) && mParams[satMode].valInt != 0) {
+                mParams[satMode].valInt = 0;
                 emit paramChangedInt(nullptr, satMode, 0);
             }
         }

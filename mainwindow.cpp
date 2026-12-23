@@ -498,11 +498,11 @@ MainWindow::MainWindow(QWidget *parent) :
 
     auto updateMotortype = [this]() {
         if (mVesc->getLastFwRxParams().hwType == HW_TYPE_VESC) {
-            int type = mVesc->mcConfig()->getParamEnum("motor_type");
-            ui->pageList->item(mPageNameIdList.value("motor_bldc"))->setHidden(type != 0);
-            ui->pageList->item(mPageNameIdList.value("motor_dc"))->setHidden(type != 1);
-            ui->pageList->item(mPageNameIdList.value("motor_foc"))->setHidden(type != 2);
-            ui->pageList->item(mPageNameIdList.value("motor_gpdrive"))->setHidden(type != 3);
+            QString type = mVesc->mcConfig()->getParamEnumName("motor_type");
+            ui->pageList->item(mPageNameIdList.value("motor_bldc"))->setHidden(type != "BLDC");
+            ui->pageList->item(mPageNameIdList.value("motor_dc"))->setHidden(type != "DC");
+            ui->pageList->item(mPageNameIdList.value("motor_foc"))->setHidden(type != "FOC");
+            ui->pageList->item(mPageNameIdList.value("motor_gpdrive"))->setHidden(type != "GPD");
         }
     };
 
@@ -1605,7 +1605,10 @@ void MainWindow::on_actionReadMcconfDefault_triggered()
 
 void MainWindow::on_actionWriteMcconf_triggered()
 {
+    // The ack is awaited in an event loop, where another click would start a write inside this one
+    ui->actionWriteMcconf->setEnabled(false);
     mVesc->commands()->setMcconfAck();
+    ui->actionWriteMcconf->setEnabled(true);
 }
 
 void MainWindow::on_actionReadAppconf_triggered()
@@ -1620,7 +1623,9 @@ void MainWindow::on_actionReadAppconfDefault_triggered()
 
 void MainWindow::on_actionWriteAppconf_triggered()
 {
+    ui->actionWriteAppconf->setEnabled(false);
     mVesc->commands()->setAppConfAck();
+    ui->actionWriteAppconf->setEnabled(true);
 }
 
 void MainWindow::on_actionSaveMotorConfXml_triggered()
