@@ -50,6 +50,18 @@ build_android_signed
 *.DS_Store
 
 res/firmwares/*/
+
+# From update_documentation.sh
+/documentation
+/res/knowledge_base
+/res_documentation.qrc
+/.documentation_tmp
+
+# From update_packages.sh
+/vesc_pkg_all.rcc*
+
+# From update_android_openssl.sh
+/android_openssl
 /build
 
 # Nix output

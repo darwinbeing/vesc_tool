@@ -52,6 +52,7 @@ struct Reader {
     // lbmc compiles a dot in a match pattern, as in (ok . _)
     int patternDepth = 0;
     bool readingClause = false;
+    int depth = 0;
     std::deque<Node> nodes;
     QString error;
     // lbmc cannot see these, so the top-level form that has one is not compiled
@@ -108,6 +109,9 @@ struct Reader {
 
         if (c == -1) {
             return fail("unexpected end of input", line, col);
+        } else if (depth > 500) {
+            // More would use up the stack, also where the code is used after this
+            return fail("too many nested expressions", line, col);
         } else if (c == '(' || c == '{') {
             n.kind = LBMC_NODE_LIST;
             adv();
@@ -126,7 +130,9 @@ struct Reader {
                          n.elems[0]->name == "recv");
                 bool pattern = clause && n.elems.empty();
                 patternDepth += pattern;
+                depth++;
                 auto e = read();
+                depth--;
                 patternDepth -= pattern;
                 if (!e) {
                     return nullptr;
@@ -146,7 +152,9 @@ struct Reader {
                 }
             }
             quoteDepth++;
+            depth++;
             auto q = read();
+            depth--;
             quoteDepth--;
             if (!q) {
                 return nullptr;
@@ -183,7 +191,8 @@ struct Reader {
             n.num.v.u = (unsigned char)text[pos];
             if (peek() == '\\') {
                 adv();
-                const QByteArray esc = "nt0r\\\"", val("\n\t\0\r\\\"", 6);
+                // The escapes of the reader of LispBM (translate_escape_char in tokpar.c)
+                const QByteArray esc = "0abtnvfres\"\\d", val("\0\a\b\t\n\v\f\r\x1b \"\\\x7f", 13);
                 int i = esc.indexOf(char(peek()));
                 if (i < 0) {
                     return fail("unknown character escape", line, col);
