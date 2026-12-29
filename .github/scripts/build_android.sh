@@ -84,9 +84,11 @@ NDK_DIR="$SDK_DIR/ndk/$NDK_VERSION"
 export ANDROID_NDK_ROOT="$NDK_DIR"
 
 step "2. Configuring VESC Tool $APP_VERSION ($ABIS)"
-# The documentation and examples, as upstream's build scripts get them. CMake
-# builds them in when they are there; without them the app has to download them.
+# The documentation, examples and packages, as upstream's build scripts get
+# them. CMake builds them in when they are there; without them the app has to
+# download them.
 if [ -f "$REPO_DIR/update_documentation.sh" ]; then bash "$REPO_DIR/update_documentation.sh"; fi
+if [ -f "$REPO_DIR/update_packages.sh" ]; then bash "$REPO_DIR/update_packages.sh"; fi
 cmake -S "$REPO_DIR" -B "$BUILD_DIR" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$QT_DIR/lib/cmake/Qt6/qt.toolchain.cmake" \
   -DQT_HOST_PATH="$QT_HOST_DIR" \
