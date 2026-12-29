@@ -674,6 +674,15 @@ else()
         "Run ./update_documentation.sh first to include them.")
 endif()
 
+# The VESC Packages, which update_packages.sh gets. Without them the app works
+# too, and downloads them with Update Archive (matches vesc_tool.pro).
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/vesc_pkg_all.rcc)
+    vt_add_qrc(res_packages.qrc)
+else()
+    message(STATUS "Building without VESC Packages. "
+        "Run ./update_packages.sh first to include them.")
+endif()
+
 # The interface of the mobile builds does not check spelling, and has fewer
 # libraries (vesc_tool.pro: !build_mobile).
 if(NOT ANDROID AND NOT IOS)
