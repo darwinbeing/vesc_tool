@@ -703,6 +703,27 @@ class KeptPriMergeTest(unittest.TestCase):
                       git(self.repo, "log", "-1", "--format=%B"))
         self.assertEqual(git(self.repo, "status", "--porcelain", "--untracked-files=no"), "")
 
+    def test_ports_the_modules_of_upstreams_merge_800(self):
+        # Added on 2026-12-28; each has a CMakeLists.txt next to its .pri.
+        modules = ("zstd", "dashsim", "lisptools", "llm", "lispassistant")
+        for d_ in modules:
+            self.write(f"{d_}/{d_}.pri", "SOURCES += $$PWD/a.cpp\n")
+        self.commit("modules")
+        self.on_qt6_port()
+        git(self.repo, "merge", "-q", "--no-ff", "-m", "sync", "master")
+        for d_ in modules:
+            self.write(f"{d_}/CMakeLists.txt", "target_sources(vesc_tool PRIVATE\n    a.cpp\n)\n")
+        self.commit("CMake for the modules")
+        git(self.repo, "checkout", "-q", "master")
+        for d_ in modules:
+            self.write(f"{d_}/{d_}.pri", "SOURCES += $$PWD/a.cpp $$PWD/b.cpp\n")
+        self.commit("add b.cpp to each")
+        self.on_qt6_port()
+        rc, out = run_main("-C", self.repo)
+        self.assertEqual(rc, 0, out)
+        for d_ in modules:
+            self.assertIn("    b.cpp\n", self.read(f"{d_}/CMakeLists.txt"))
+
     def test_unportable_change_aborts(self):
         self.write("widgets/widgets.pri", self.read("widgets/widgets.pri") + "DEFINES += X\n")
         self.commit("define")
@@ -783,3 +804,9 @@ class ReplayTest(unittest.TestCase):
         self.replay("23764ac6", 1, ["VT_VERSION 7.01 -> 8.00", "preferences.ui",
                                     "+DEFINES += SERIAL_FLASHER_INTERFACE_USB"])
 
+    def test_874c7813_merge_800(self):
+        self.replay("874c7813", 1, ["preferences.cpp", "preferences.h", "preferences.ui",
+                                    "lispBM/lispbm.pri changed upstream; CMakeLists.txt mirrors it",
+                                    "llm/llm.pri was added upstream",
+                                    "+include(zstd/zstd.pri)",
+                                    "+ docarchive.cpp docarchive.h"])
