@@ -1021,6 +1021,7 @@
     <addaction name="separator"/>
     <addaction name="actionVESCToolChangelog"/>
     <addaction name="actionFirmwareChangelog"/>
+    <addaction name="actionUpdateDocumentation"/>
     <addaction name="separator"/>
     <addaction name="actionAbout"/>
     <addaction name="actionLibrariesUsed"/>
@@ -1040,7 +1041,6 @@
     <addaction name="actionParameterEditorFW"/>
     <addaction name="actionParameterEditorCustomConf0"/>
     <addaction name="actionExportConfigurationParser"/>
-    <addaction name="actionRemoveDownloadedConfigs"/>
     <addaction name="actionCachedFiles"/>
    </widget>
    <widget class="QMenu" name="menuTerminal">
@@ -1084,6 +1084,7 @@
      <string>Tools</string>
     </property>
     <addaction name="actionMotorCalculator"/>
+    <addaction name="actionLanguageModel"/>
    </widget>
    <widget class="QMenu" name="menuTools_2">
     <property name="title">
@@ -1527,6 +1528,14 @@ p, li { white-space: pre-wrap; }
     <enum>QAction::MenuRole::NoRole</enum>
    </property>
   </action>
+  <action name="actionLanguageModel">
+   <property name="text">
+    <string>Language Model...</string>
+   </property>
+   <property name="toolTip">
+    <string>Choose and set up the language model for the Lisp Assistant and the help</string>
+   </property>
+  </action>
   <action name="actionMotorCalculator">
    <property name="text">
     <string>Motor Calculator</string>
@@ -1560,9 +1569,12 @@ p, li { white-space: pre-wrap; }
     <string>VESC Discord</string>
    </property>
   </action>
-  <action name="actionRemoveDownloadedConfigs">
+  <action name="actionUpdateDocumentation">
    <property name="text">
-    <string>Remove Downloaded Configs</string>
+    <string>Update Documentation</string>
+   </property>
+   <property name="toolTip">
+    <string>Download the newest pages, examples, LispBM reference, glossary and FAQ</string>
    </property>
   </action>
   <action name="actionCachedFiles">

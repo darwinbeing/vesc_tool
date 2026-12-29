@@ -8,7 +8,8 @@
 # fetched (not the whole ~200 MB repository), and the app does not link them:
 # Qt opens them itself.
 #
-# Upstream's build ships no OpenSSL on Android; see the top of CMakeLists.txt.
+# Upstream's update_android_openssl.sh gets the same libraries, from the same
+# commit, for its qmake build.
 
 option(VT_ANDROID_OPENSSL "Bundle OpenSSL 3 (KDAB android_openssl) for TLS on Android" ON)
 set(VT_ANDROID_OPENSSL_DIR "" CACHE PATH

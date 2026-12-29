@@ -45,9 +45,6 @@ endif()
 #   - Serial port (HAS_SERIALPORT) on Android too; upstream: desktop only.
 #   - Gamepad control (HAS_GAMEPAD) on desktop through SDL3. Upstream dropped
 #     it with Qt 6, which no longer has QtGamepad.
-#   - OpenSSL bundled on Android (cmake/VescToolAndroidOpenSSL.cmake), so the
-#     app has TLS there; upstream ships none, which leaves Android without
-#     HTTPS. Disable with -DVT_ANDROID_OPENSSL=OFF.
 #   - AndroidManifest.xml: extract_android_style "minimal" instead of
 #     upstream's "full", replaced in the generated manifest (the template,
 #     android/AndroidManifest.xml.in, stays upstream's). With Qt 6.12, "full"
@@ -183,9 +180,13 @@ qt_add_executable(vesc_tool
     vescinterface.cpp
     parametereditor.cpp
     digitalfiltering.cpp
-    setupwizardapp.cpp
     setupwizardmotor.cpp
     startupwizard.cpp
+    docarchive.cpp
+    docarchive.h
+    fwarchive.cpp
+    fwarchive.h
+    urls.h
     utility.cpp
     tcpserversimple.cpp
     hexfile.cpp
@@ -197,6 +198,9 @@ qt_add_executable(vesc_tool
     virtualvesc.cpp
     virtualvesc.h
     virtualvesclisp.cpp
+    virtualvescdash.cpp
+    virtualdisplay.cpp
+    virtualdisplay.h
     virtualplant.cpp
     virtualplant.h
     phoneimu.cpp
@@ -310,6 +314,7 @@ if(VT_ENABLE_LISPBM)
         lispBM/vl_node2.c
         lispBM/vl_node3.c
         lispBM/vl_node4.c
+        lispBM/vl_node5.c
         lispBM/vl_api.h
         ${VT_LBM}/platform/qt5/src/platform_mutex.cpp)
     # The LispBM include paths are for C only so that its headers do not shadow
@@ -426,7 +431,8 @@ if(ANDROID)
         QT_ANDROID_TARGET_SDK_VERSION 36
         QT_ANDROID_MIN_SDK_VERSION 28)
 
-    # OpenSSL for the TLS backend (upstream: none, see the top).
+    # OpenSSL for the TLS backend, the same libraries as upstream's
+    # update_android_openssl.sh gets. Disable with -DVT_ANDROID_OPENSSL=OFF.
     vt_android_openssl(vesc_tool)
 
     # Qt's CMake deploys only the plugins of modules the app links, while
@@ -648,13 +654,33 @@ endif()
 vt_add_qrc(
     res.qrc
     res_custom_module.qrc
-    res_lisp.qrc
+    res_licenses.qrc
     res_qml.qrc
     res/config/res_config.qrc
     res/qml_compat/res_qml_compat.qrc
     res_fw_bms.qrc
     res_${VT_EDITION}.qrc
 )
+
+# The documentation, examples, glossary and FAQ, which update_documentation.sh
+# gets. Without them the app works too, and downloads them with Help > Update
+# Documentation (matches vesc_tool.pro).
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/res_documentation.qrc)
+    vt_add_qrc(
+        res_documentation.qrc
+        res/knowledge_base/knowledge_base.qrc)
+else()
+    message(STATUS "Building without documentation and examples. "
+        "Run ./update_documentation.sh first to include them.")
+endif()
+
+# The interface of the mobile builds does not check spelling, and has fewer
+# libraries (vesc_tool.pro: !build_mobile).
+if(NOT ANDROID AND NOT IOS)
+    vt_add_qrc(
+        res/spelling/spelling.qrc
+        res_licenses_desktop.qrc)
+endif()
 
 # --- macOS app bundle configuration ---
 if(APPLE AND NOT IOS)
@@ -681,6 +707,12 @@ add_subdirectory(mobile)
 add_subdirectory(map)
 add_subdirectory(lzokay)
 add_subdirectory(heatshrink)
+add_subdirectory(zstd)
+if(VT_ENABLE_LISPBM)
+    add_subdirectory(dashsim)
+endif()
+add_subdirectory(lisptools)
+add_subdirectory(llm)
 add_subdirectory(QCodeEditor)
 add_subdirectory(esp32)
 add_subdirectory(display_tool)

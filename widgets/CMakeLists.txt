@@ -14,6 +14,12 @@ target_sources(vesc_tool PRIVATE
     cachemanager.cpp cachemanager.h
     helppanel.cpp helppanel.h
     knowledgebase.cpp knowledgebase.h
+    helpsearch.cpp helpsearch.h
+    helpcli.cpp helpcli.h
+    helplog.cpp helplog.h
+    logfiles.cpp logfiles.h
+    helpreport.cpp helpreport.h
+    helpserver.cpp helpserver.h
     mrichtextedit.cpp mrichtextedit.h mrichtextedit.ui
     mtextedit.cpp mtextedit.h
     pagelistitem.cpp pagelistitem.h
@@ -28,9 +34,14 @@ target_sources(vesc_tool PRIVATE
     adcmap.cpp adcmap.h adcmap.ui
     nrfpair.cpp nrfpair.h nrfpair.ui
     scripteditor.cpp scripteditor.h scripteditor.ui
+    spellcheck.cpp spellcheck.h
+    spelling.cpp spelling.h
+    unsavedcode.cpp unsavedcode.h
+    lispprogramdialog.cpp lispprogramdialog.h
     vtextbrowser.cpp vtextbrowser.h
     parameditstring.cpp parameditstring.h parameditstring.ui
     paramdialog.cpp paramdialog.h paramdialog.ui
+    examplelist.cpp examplelist.h
     historylineedit.cpp historylineedit.h
     detectallfocdialog.cpp detectallfocdialog.h detectallfocdialog.ui
     dirsetup.cpp dirsetup.h dirsetup.ui

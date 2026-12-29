@@ -21,39 +21,37 @@
 #define PREFERENCES_H
 
 #include <QDialog>
+#include <QMap>
 #include <QSettings>
-#include <QLabel>
-#include <QListWidget>
 #include <QTimer>
-#include <QPushButton>
-#include <QFileSelector>
-#include <QMainWindow>
+#include <functional>
 
 #include "vescinterface.h"
-#include "widgets/paramtable.h"
-#include "widgets/nrfpair.h"
-#include "widgets/displaypercentage.h"
-#include "pages/pageconnection.h"
-#include "widgets/ppmmap.h"
-#include "widgets/adcmap.h"
 
 #ifdef HAS_GAMEPAD
 #include "gamepad.h"
 #endif
 
-#include "vescinterface.h"
+class QScrollArea;
 
 namespace Ui {
 class Preferences;
 }
 
+// The settings of VESC Tool, with a page for each section in the list to the left
 class Preferences : public QDialog
 {
     Q_OBJECT
 
 public:
+    enum Section { Interface, Connection, Folders, Gamepads, Scripting, LanguageModel, LispAssistant, Feedback, CachedFiles };
+
     explicit Preferences(QWidget *parent = nullptr);
     ~Preferences();
+
+    // Shows the window of the running program, at a section or where it was the last time
+    static void showWindow();
+    static void showSection(Section section);
 
     VescInterface *vesc() const;
     void setVesc(VescInterface *vesc);
@@ -61,9 +59,13 @@ public:
     void setUseGamepadControl(bool useControl);
     bool isUsingGamepadControl();
 
+signals:
+    void settingsSaved();
+
 protected:
-    void closeEvent(QCloseEvent *event);
-    void showEvent(QShowEvent *event);
+    void closeEvent(QCloseEvent *event) override;
+    void showEvent(QShowEvent *event) override;
+    bool eventFilter(QObject *object, QEvent *event) override;
 
 private slots:
     void timerSlot();
@@ -87,7 +89,6 @@ private slots:
     void on_pollBmsDataBox_valueChanged(double arg1);
     void on_pollRestoreButton_clicked();
     void on_themeBox_currentIndexChanged(int index);
-    void on_okButton_clicked();
     void on_useImperialBox_toggled(bool checked);
     void on_showFwUpdateBox_toggled(bool checked);
     void on_estopTimeBox_valueChanged(int arg1);
@@ -109,9 +110,14 @@ private:
     double mLastScaling;
     int mLastTheme;
 
-    void saveSettingsChanged();
-    void fitToTab();
+    // The pages that are only made when they are opened, by their row in the list
+    QMap<int, std::function<QWidget*()>> mNewPage;
 
+    QScrollArea *addPage(Section section, const QString &name, const QString &icon);
+    void addPage(Section section, const QString &name, const QString &icon, const std::function<QWidget*()> &newPage);
+    void setPage(QScrollArea *area, QWidget *page);
+    void showPage(int row);
+    void saveSettingsChanged();
 };
 
-#endif // SETUPWIZARDAPP_H
+#endif // PREFERENCES_H

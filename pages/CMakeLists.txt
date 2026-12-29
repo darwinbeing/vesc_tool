@@ -31,7 +31,6 @@ target_sources(vesc_tool PRIVATE
     pageappsettings.cpp pageappsettings.h pageappsettings.ui
     pagedataanalysis.cpp pagedataanalysis.h pagedataanalysis.ui
     pagemotorinfo.cpp pagemotorinfo.h pagemotorinfo.ui
-    pagesetupcalculators.cpp pagesetupcalculators.h pagesetupcalculators.ui
     pagegpd.cpp pagegpd.h pagegpd.ui
     pageexperiments.cpp pageexperiments.h pageexperiments.ui
     pageimu.cpp pageimu.h pageimu.ui
