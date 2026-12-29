@@ -138,6 +138,13 @@ Expand-Archive $sdlZip -DestinationPath $WorkDir
 if (-not (Test-Path "$SdlDir\lib\x64\SDL3.dll")) { throw "No SDL3.dll in $SdlDir" }
 
 Step "3. Configuring & Building VESC Tool $AppVersion"
+# The documentation and examples, as upstream's build_win64.sh gets them. CMake
+# builds them in when they are there; without them the app has to download them.
+# Git's own bash (the one on the PATH can be WSL's) runs the script, without the
+# carriage returns that a checkout on Windows gives it.
+if (Test-Path update_documentation.sh) {
+    & "$env:ProgramFiles\Git\bin\bash.exe" -c 'sed -i ''s/\r$//'' update_documentation.sh && bash update_documentation.sh'
+}
 cmake --preset windows-release "-DCMAKE_PREFIX_PATH=$QtDir;$SdlDir" "-DVT_BUILD_TESTS=$($Tests ? 'ON' : 'OFF')"
 Select-String -Path "$BuildDir\CMakeCache.txt" -Pattern '^CMAKE_(C_COMPILER|LINKER|AR|MT|RC_COMPILER):' |
     ForEach-Object { Write-Host $_.Line }

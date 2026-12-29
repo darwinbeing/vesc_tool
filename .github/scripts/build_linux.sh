@@ -92,6 +92,9 @@ cmake --install "$WORK_DIR/sdl3-build"
 test -f "$SDL3_PREFIX/lib/libSDL3.so.0"
 
 step "3. Configuring & Building VESC Tool $APP_VERSION"
+# The documentation and examples, as upstream's build scripts get them. CMake
+# builds them in when they are there; without them the app has to download them.
+if [ -f "$REPO_DIR/update_documentation.sh" ]; then bash "$REPO_DIR/update_documentation.sh"; fi
 cmake -S "$REPO_DIR" -B "$BUILD_DIR" -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_PREFIX_PATH="$QT_DIR;$SDL3_PREFIX" -DVT_BUILD_TESTS="$RUN_TESTS"
 cmake --build "$BUILD_DIR"

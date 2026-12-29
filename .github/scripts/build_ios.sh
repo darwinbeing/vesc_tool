@@ -176,6 +176,9 @@ step "2. Patching Qt's iOS Platform Plugin (ios/qt/*.patch)"
 patch_qt_ios
 
 step "3. Configuring (Xcode)"
+# The documentation and examples, as upstream's build scripts get them. CMake
+# builds them in when they are there; without them the app has to download them.
+if [ -f "$REPO_DIR/update_documentation.sh" ]; then bash "$REPO_DIR/update_documentation.sh"; fi
 cmake -S "$REPO_DIR" -B "$BUILD_DIR" -G Xcode \
   -DCMAKE_TOOLCHAIN_FILE="$QT_DIR/lib/cmake/Qt6/qt.toolchain.cmake" \
   -DQT_HOST_PATH="$QT_HOST_DIR" -DCMAKE_BUILD_TYPE=Release
