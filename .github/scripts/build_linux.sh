@@ -132,7 +132,7 @@ cp "$REPO_DIR/build_appimage/original_v.svg" "$REPO_DIR/build_appimage/vesc_tool
 ln -s "$APP_NAME" "$APPDIR/AppRun"
 rsvg-convert -w 256 -h 256 "$REPO_DIR/build_appimage/original_v.svg" -o "$APPDIR/.DirIcon"
 
-step "6. Bundling SDL3 and the xcb Helper Libraries"
+step "6. Bundling SDL3, OpenSSL and the xcb Helper Libraries"
 # The libraries the deployment leaves to the system: SDL3, and the xcb helper
 # libraries that Qt's xcb plugin and its GL integrations need (all libxcb-*
 # except libxcb.so.1 itself, and libxkbcommon-x11), with their own libxcb-*
@@ -153,6 +153,14 @@ while [ ${#queue[@]} -gt 0 ]; do
     queue+=("$APPDIR/$lib")
   done < <(ldd "$f" | awk '$2 == "=>" {print $1, $3}')
 done
+# OpenSSL 3 for HTTPS, which not every distribution has, as in upstream's
+# build_appimage. Qt opens it at run time, so ldd does not list it.
+for lib in libssl.so.3 libcrypto.so.3; do
+  path=$(ldconfig -p | awk -v lib="$lib" '$1 == lib && /x86-64/ && !p {p = $NF} END {print p}')
+  [ -f "$path" ] || { echo "::error::$lib is not installed"; exit 1; }
+  cp -L "$path" "$APPDIR/$lib"
+  extra+=("$APPDIR/$lib")
+done
 for f in "${extra[@]}"; do
   # shellcheck disable=SC2016 # $ORIGIN is for the dynamic loader
   patchelf --set-rpath '$ORIGIN' "$f"
@@ -162,7 +170,7 @@ done
 step "7. Checking the AppDir"
 fail=0
 for f in "$APP_NAME" AppRun .DirIcon qt.conf vesc_tool.desktop original_v.svg \
-         libicuuc.so.73 libxcb-cursor.so.0 libSDL3.so.0 \
+         libicuuc.so.73 libxcb-cursor.so.0 libSDL3.so.0 libssl.so.3 libcrypto.so.3 \
          platforms/libqxcb.so platforms/libqwayland.so platforms/libqoffscreen.so platforms/libqminimal.so \
          platformthemes/libqgtk3.so platforminputcontexts/libcomposeplatforminputcontextplugin.so \
          iconengines/libqsvgicon.so imageformats/libqsvg.so tls/libqopensslbackend.so \
