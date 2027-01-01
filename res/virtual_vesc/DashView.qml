@@ -19,6 +19,7 @@
 
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import Vedder.vesc.utility 1.0
 import Vedder.vesc.virtualdisplay 1.0
@@ -145,7 +146,7 @@ FocusScope {
             property real ratio: view.dash.name ? view.dash.height / view.dash.width : 2 / 3
             Layout.fillWidth: true
             // It does not depend on the messages, as the buttons below it would move away from the mouse
-            Layout.preferredHeight: Math.min(width * ratio, view.inWindow ? Math.max(100, view.height - 270) : 480)
+            Layout.preferredHeight: Math.min(width * ratio, view.inWindow ? Math.max(100, view.height - (gnssRow.visible ? 310 : 270)) : 480)
             color: "black"
 
             VirtualDisplay {
@@ -184,7 +185,7 @@ FocusScope {
                     Button {
                         Layout.fillWidth: true
                         focusPolicy: Qt.NoFocus
-                        text: "Button " + buttonColumn.index
+                        text: view.dash.buttons === 4 ? ["M", "-", "+", "PWR"][buttonColumn.index] : "Button " + buttonColumn.index
                         down: hand.pressed || (view.load.pressed >> buttonColumn.index & 1) === 1
 
                         // Pressed until it is let go, also when the mouse moves and the page could scroll or swipe
@@ -218,7 +219,7 @@ FocusScope {
             visible: view.inWindow
             color: Utility.getAppHexColor("disabledText")
             elide: Text.ElideRight
-            text: "The keys 0 to " + (view.buttons - 1) + " are the buttons too, and can be held"
+            text: "The keys 0 to " + (view.buttons - 1) + " are the buttons from left to right, and can be held"
         }
 
         RowLayout {
@@ -241,6 +242,56 @@ FocusScope {
                         view.sim("lever 0")
                     }
                 }
+            }
+        }
+
+        // The Sim page has it for all devices
+        RowLayout {
+            id: gnssRow
+            visible: view.inWindow && view.dash.gnss === true
+            enabled: view.on
+
+            Text {
+                color: Utility.getAppHexColor("lightText")
+                text: "Route"
+            }
+
+            ComboBox {
+                id: routeBox
+                Layout.fillWidth: true
+                Layout.preferredWidth: 1
+                focusPolicy: Qt.NoFocus
+                property var names: ["city_ride", "hill_climb", "low_battery", "file"]
+                property string now: view.load.route || ""
+                model: ["City ride", "Hill climb", "Low battery", "Log file..."]
+                onNowChanged: currentIndex = names.indexOf(now)
+                onActivated: currentIndex < 3 ? view.sim("route " + names[currentIndex]) : routeDialog.open()
+            }
+
+            FileDialog {
+                id: routeDialog
+                nameFilters: ["*.csv"]
+                onAccepted: {
+                    view.sim("route " + decodeURIComponent(selectedFile.toString().replace(/^file:\/\/(\/(?=.:))?/, "")))
+                    routeBox.currentIndex = routeBox.names.indexOf(routeBox.now) // When the log had no positions
+                }
+                onRejected: routeBox.currentIndex = routeBox.names.indexOf(routeBox.now)
+            }
+
+            Text {
+                color: Utility.getAppHexColor("lightText")
+                text: "GNSS signal"
+            }
+
+            ComboBox {
+                Layout.fillWidth: true
+                Layout.preferredWidth: 1
+                focusPolicy: Qt.NoFocus
+                model: ["Good", "Poor", "No signal"]
+                property int now: view.load.gnss || 0
+                onNowChanged: currentIndex = now < count ? now : -1
+                displayText: currentIndex < 0 ? "Set by command" : currentText
+                onActivated: view.sim("gnss " + ["good", "poor", "off"][currentIndex])
             }
         }
 
@@ -280,6 +331,24 @@ FocusScope {
                 text: "Reset Highest"
                 onClicked: view.sim("report reset")
             }
+
+            Button {
+                visible: folderButton.visible
+                focusPolicy: Qt.NoFocus
+                text: "Check"
+                onClicked: {
+                    display.check()
+                    checkPopup.open()
+                }
+            }
+
+            Button {
+                id: folderButton
+                visible: Qt.platform.os !== "ios" && Qt.platform.os !== "android"
+                focusPolicy: Qt.NoFocus
+                text: "Open Folder"
+                onClicked: Qt.openUrlExternally(view.dash.dir)
+            }
         }
 
         // What there is no room for in the window can be scrolled to
@@ -307,6 +376,82 @@ FocusScope {
                         wrapMode: Text.WordWrap
                         text: modelData[1]
                     }
+                }
+            }
+        }
+    }
+
+    Popup {
+        id: checkPopup
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(parent.width - 20, 600)
+        height: parent.height - 20
+        modal: true
+        background: Rectangle {
+            radius: 12
+            color: Utility.getAppHexColor("cardBackground")
+        }
+
+        ColumnLayout {
+            anchors.fill: parent
+
+            Text {
+                Layout.fillWidth: true
+                color: Utility.getAppHexColor("lightText")
+                wrapMode: Text.WordWrap
+                text: display.checks.length === 0 ? "There is no code on the display." :
+                      "Runs the code of the display in what it can meet on a vehicle, which takes about a minute. The " +
+                      "pictures are from the end of each."
+            }
+
+            ListView {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                spacing: 8
+                model: display.checks
+                ScrollBar.vertical: ScrollBar {}
+
+                delegate: RowLayout {
+                    required property var modelData
+                    width: ListView.view.width - 12
+                    spacing: 10
+
+                    Image {
+                        Layout.preferredWidth: 120
+                        Layout.preferredHeight: 80
+                        fillMode: Image.PreserveAspectFit
+                        cache: false
+                        source: modelData.picture
+
+                        BusyIndicator {
+                            anchors.centerIn: parent
+                            running: !modelData.done
+                        }
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        color: Utility.getAppHexColor(modelData.problems ? "warningText" : "lightText")
+                        wrapMode: Text.WordWrap
+                        text: modelData.name + (modelData.problems ? "\n" + modelData.problems : (modelData.done ? ": OK" : ""))
+                    }
+                }
+            }
+
+            RowLayout {
+                Button {
+                    Layout.fillWidth: true
+                    visible: Qt.platform.os !== "ios" && Qt.platform.os !== "android"
+                    text: "Open Folder"
+                    onClicked: Qt.openUrlExternally(display.checkDir())
+                }
+
+                Button {
+                    Layout.fillWidth: true
+                    text: "Close"
+                    onClicked: checkPopup.close()
                 }
             }
         }

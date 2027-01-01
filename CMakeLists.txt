@@ -182,6 +182,8 @@ qt_add_executable(vesc_tool
     digitalfiltering.cpp
     setupwizardmotor.cpp
     startupwizard.cpp
+    devicefiles.cpp
+    devicefiles.h
     docarchive.cpp
     docarchive.h
     fwarchive.cpp

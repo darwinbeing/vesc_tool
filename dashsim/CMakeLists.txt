@@ -5,5 +5,7 @@ target_sources(vesc_tool PRIVATE
     dashsim.cpp dashsim.h
     rv32.cpp rv32.h
     guest/dash_host.h
+    dashcheck.cpp
+    dashcheck.h
 )
 vt_add_qrc(dashsim.qrc)
